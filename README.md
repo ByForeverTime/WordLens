@@ -76,7 +76,7 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 powershell -ExecutionPolicy Bypass -File .\tools\package_release.ps1
 ```
 
-脚本会：下载缺失词典（`tools/fetch_dict.ps1`）→ 以 `/MT` 构建 Release → 运行单元测试 → 生成 `dist\WordLens-Windows-x64.zip`。
+脚本会：下载缺失词典（`tools/fetch_dict.ps1`）→ 以 `/MT` 构建 Release → 运行单元测试 → 生成 `dist\WordLens-Windows-x64.zip`。脚本自动探测 `cmake.exe` 与最新 Visual Studio 生成器，无需手动打开开发者命令环境；**默认每次清理构建目录做干净构建**（避免增量残留的 `.obj/.lib` 混用导致 `LNK2001`），本地快速迭代可加 `-Incremental`。
 
 首次开源到 GitHub：
 

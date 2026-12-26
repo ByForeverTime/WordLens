@@ -2,6 +2,7 @@ param(
     [string]$BuildDir = "",
     [string]$Config = "Release",
     [string]$OutputDir = "",
+    [switch]$Incremental,
     [switch]$SkipBuild,
     [switch]$SkipFetch
 )
@@ -16,15 +17,42 @@ if (-not $SkipFetch) {
     if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) { throw "fetch_dict failed" }
 }
 
+function Find-Cmake {
+    $cmd = Get-Command cmake.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @(
+        "C:\Program Files\Microsoft Visual Studio\18\Insiders\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe",
+        "C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe",
+        "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe",
+        "C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe",
+        "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+    )
+    foreach ($p in $candidates) {
+        if (Test-Path $p) { return $p }
+    }
+    throw "cmake.exe not found; run from a Visual Studio Developer Command Prompt."
+}
+
 if (-not $SkipBuild) {
+    # Release packages must be reproducible: clean stale obj/lib from previous builds
+    # (mixed incremental artifacts cause LNK2001 unresolved external symbols).
+    if (-not $Incremental -and (Test-Path $BuildDir)) {
+        Remove-Item -Recurse -Force $BuildDir
+    }
+    # Prefer the x64 cl.exe directory so x86 nmake.exe never leaks into PATH.
+    $cl = Get-Command cl.exe -ErrorAction SilentlyContinue
+    if ($cl) { $env:PATH = (Split-Path $cl.Source) + ";" + $env:PATH }
+    $CMAKE = Find-Cmake
+    $CTEST = Join-Path (Split-Path $CMAKE) "ctest.exe"
     $cache = Join-Path $BuildDir "CMakeCache.txt"
     if (-not (Test-Path $cache)) {
-        cmake -S $root -B $BuildDir -G "Visual Studio 17 2022" -A x64
+        # Let CMake pick the newest installed Visual Studio generator automatically.
+        & $CMAKE -S $root -B $BuildDir -A x64
         if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
     }
-    cmake --build $BuildDir --config $Config --parallel
+    & $CMAKE --build $BuildDir --config $Config --parallel
     if ($LASTEXITCODE -ne 0) { throw "CMake build failed" }
-    ctest --test-dir $BuildDir -C $Config --output-on-failure
+    & $CTEST --test-dir $BuildDir -C $Config --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
 }
 
