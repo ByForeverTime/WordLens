@@ -41,7 +41,8 @@
 - [x] 全局触发层：独立线程 `WH_KEYBOARD_LL`（只累积字母、不吞键，受总开关门控）与 `WINEVENT_OUTOFCONTEXT` 极轻哨兵（关闭态仅判断是否有候选窗）。
 - [x] 模式一内置适配器：`MsPinyinProvider`，后台 STA 线程手写 COM UIA 限深读取微软拼音候选；F11 开启时立即补读一次（`AppRuntime::tick()` 80 ms 调度链）。
 - [x] 词典数据落地：`dict/cedict.txt`（CC-CEDICT，CC BY-SA 4.0，见 `dict/NOTICE.md`）+ `dict/ecdict.csv`（ECDICT，MIT，见 `dict/ECDICT-NOTICE.md`），已接入 `LocalDictionary`；修复 CC-CEDICT 繁简字段解析（取简体列），翻译链路自检通过（`视频→video`、`适配→adaptation`、`ship→[ʃip] n. 船, 舰...`、`spin→spin/spindle/spine...`）。
-- [ ] 打包：单 exe + `dict/`，`/MT` 静态 CRT 免装运行库。
+- [x] 打包：Release `/MT` 静态 CRT 免装运行库，`tools/package_release.ps1` 一键产出 `dist/WordLens-Windows-x64.zip`（含 `WordLens.exe`、`ime_probe.exe`、`dict/`、授权与使用说明）。
+- [ ] 开源到 GitHub：创建远端仓库、push main、打 `v1.0.0` tag 触发 `.github/workflows/release.yml` 自动发布（当前仅本地仓库，未配置远端）。
 
 ### P2（稳健性）
 - [ ] **OCR 兜底（TODO，暂不实现）**：仅在 UIA 等接口拿不到输入法候选内容时才启用的兜底方案（候选窗矩形截图 + `Windows.Media.Ocr` zh-Hans-CN）；实现为 `GenericOcrProvider`，默认关闭/自动降级开关可配置；需系统语言包。
@@ -58,7 +59,10 @@
 
 ## 四、仓库文件约定
 
-- `README.md`：项目简介、功能、快速开始与扩展入口
+- `README.md`：项目简介、功能、下载便携版、开源发布、快速开始与扩展入口
+- `LICENSE`：程序代码 MIT 授权（词典数据授权独立，见 `dict/NOTICE.md` 与 `dict/ECDICT-NOTICE.md`）
+- `.github/workflows/release.yml`：tag 触发自动构建、测试、打包并上传 Release
+- `packaging/README-START.txt`：便携版随包中文快速上手模板
 - `documents/目录介绍.md`：目录结构与构建/测试说明
 - `documents/设计文档.md`：完整设计文档（当前 v0.6）
 - `documents/架构文档.html`：可视化架构图（HTML 单页，无外部依赖）

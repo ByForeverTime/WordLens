@@ -51,6 +51,50 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 - 默认位置 `%LOCALAPPDATA%\WordLens\user_wordbook.tsv`，首次启动自动创建带示例注释的空模板（UTF-8 TSV，无生效词条）；在设置「日志与词库」页可点「打开 / 创建单词本」直接用记事本编辑，或指定自定义路径。格式 `方向<Tab>词语<Tab>释义[<Tab>备注]`，方向 `zh2en` / `en2zh`，`#` 开头为注释；保存设置后立即生效。
 - 外部翻译（HTTP / AI 大模型 / 其他词库）通过 `IDictionaryBackend` 接入，默认关闭、显式开启。
 
+## 下载便携版（无需编译环境）
+
+在 GitHub 仓库的 **Releases** 页面下载 `WordLens-Windows-x64.zip`：
+
+1. 解压到任意目录（建议路径不含特殊字符），保持 `WordLens.exe` 与 `dict/` 同级。
+2. 双击 `WordLens.exe`，右下角托盘出现 W 图标；默认处于关闭状态。
+3. 按 **F11** 开启功能并显示面板，再按 F11 缩回托盘（功能关闭）；按 **F12** 切换模式一/模式二。
+4. 顶栏 `×` 仅隐藏面板，彻底退出请托盘右键「退出」。
+
+便携版特点：
+
+- **免安装**：Release 以 `/MT` 静态链接 CRT，目标机无需安装 VC++ 运行库，也不需要 Python / .NET。
+- **完全离线**：词典（`dict/cedict.txt`、`dict/ecdict.csv`）与授权声明已随包，不联网、不上传输入内容。
+- **仅 Windows 10/11 x64**；包内 `使用说明.txt` 提供中文快速上手，`ime_probe.exe` 可用于排查候选读取问题。
+
+## 开源与 GitHub Release 发布
+
+代码以 MIT 授权（见 `LICENSE`），词典数据授权独立（见 `dict/NOTICE.md` 的 CC BY-SA 4.0 与 `dict/ECDICT-NOTICE.md` 的 MIT）。
+
+本地一键打包（需 VS/MSVC + CMake）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\package_release.ps1
+```
+
+脚本会：下载缺失词典（`tools/fetch_dict.ps1`）→ 以 `/MT` 构建 Release → 运行单元测试 → 生成 `dist\WordLens-Windows-x64.zip`。
+
+首次开源到 GitHub：
+
+```bash
+git remote add origin https://github.com/<你的账号>/WordLens.git
+git branch -M main
+git push -u origin main
+```
+
+之后每次发版只需打 tag，`.github/workflows/release.yml` 会自动拉取词典、构建、跑测试、打包并上传 Release 资产：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+> 词典数据约 73 MB，未纳入 git（由 `.gitignore` 忽略），CI 在打包时从 CC-CEDICT / ECDICT 官方源下载；网络受限时可先本地执行 `tools/fetch_dict.ps1`。
+
 ## 快速开始
 
 需要 Windows 10/11 x64、VS 18 Insiders（含 MSVC 与 Windows SDK 10）+ CMake，**无需安装任何第三方库**。
@@ -130,7 +174,10 @@ powershell -ExecutionPolicy Bypass -File .\tools\settings_smoke.ps1
 WordLens/
 ├─ README.md                 # 本文件
 ├─ TODO.md                   # 必要事项、硬约束与待办清单（改动前先读）
-├─ CMakeLists.txt / build.bat# C++17 构建脚本与自包含构建入口
+├─ CMakeLists.txt / build.bat# C++17 构建脚本与自包含构建入口（Release 静态 CRT /MT）
+├─ LICENSE                   # 程序代码 MIT 授权（词典授权独立）
+├─ .github/workflows/release.yml # 打 tag 自动构建并发布 GitHub Release
+├─ packaging/README-START.txt# 便携版随包中文快速上手模板
 ├─ documents/
 │  ├─ 目录介绍.md            # 目录职责、构建与扩展指引
 │  ├─ 设计文档.md            # 完整设计文档（v0.8）
@@ -151,7 +198,11 @@ WordLens/
 │  └─ win/                  # Win32 实现：分层面板/托盘/热键/钩子/UIA Provider/设置窗口
 │     └─ (mac/ 预留，后续实现不改 core 与 app)
 ├─ dict/                     # 本地词典数据（NOTICE.md / ECDICT-NOTICE.md 入库，数据文件忽略）
-├─ tools/ime_probe.cpp       # 控制台候选链路验证工具
+├─ tools/
+│  ├─ ime_probe.cpp          # 控制台候选链路验证工具
+│  ├─ fetch_dict.ps1         # 从官方源下载离线词典
+│  ├─ package_release.ps1    # 一键构建 + 打包便携 zip
+│  └─ *_smoke.ps1            # UI / 设置窗口冒烟测试
 └─ tests/                    # 零第三方单元测试
 ```
 
@@ -163,9 +214,9 @@ WordLens/
 
 ## 当前进度
 
-**已完成**：核心状态机、用户单词本、本地词典与前缀索引、翻译优先级链与外部后端接口、输入法适配接口、110 项单元测试、`tools/ime_probe` 控制台链路验证工具、真实词典数据落地、**Win32 正式应用 `WordLens.exe`（F11/F12、托盘、分层面板、点击复制、设置窗口、主题 3 选默认跟随系统）**、跨平台接口预留。
+**已完成**：核心状态机、用户单词本（含编辑入口）、本地词典与前缀索引、翻译优先级链与外部后端接口、输入法适配接口、226 项单元测试、`tools/ime_probe` 控制台链路验证工具、真实词典数据落地、**Win32 正式应用 `WordLens.exe`（F11/F12、托盘、分层面板、点击复制、三页签设置窗口、主题 3 选默认跟随系统、开机自启）**、跨平台接口预留、**`/MT` 静态 CRT 与一键便携版打包 / GitHub Release 自动化**。
 
-**待办**（详见 `TODO.md`）：用户单词本编辑入口、离线词典二进制索引优化、OCR 兜底、UIPI 与排除应用列表、进程外插件协议、在线与大模型后端示例、macOS 平台实现。
+**待办**（详见 `TODO.md`）：离线词典二进制索引优化、OCR 兜底、UIPI 与排除应用列表、进程外插件协议、在线与大模型后端示例、macOS 平台实现。
 
 ## 数据与授权
 
