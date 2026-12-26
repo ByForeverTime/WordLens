@@ -33,7 +33,7 @@
 ## 三、待办事项（TODO）
 
 ### P0 / P1（当前阶段）
-> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 226 项单元测试（`tests/`，含 UI 稳定性、UIA 读空保持、应用层渲染保持、设置持久化与词库模板、日志默认关闭回归，MSVC 19.51 实测通过）+ 本地词典数据落地与翻译链路自检（`ime_probe --selftest` PASS：中→英 12.1 万条、英→中/前缀 40.2 万条）+ 跨平台接口层（`src/platform/platform.hpp`、`src/app/`）+ Win32 正式应用 `WordLens.exe`（编译零警告、运行验证通过）。
+> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build_win.bat` + 226 项单元测试（`tests/`，含 UI 稳定性、UIA 读空保持、应用层渲染保持、设置持久化与词库模板、日志默认关闭回归，MSVC 19.51 实测通过）+ 本地词典数据落地与翻译链路自检（`ime_probe --selftest` PASS：中→英 12.1 万条、英→中/前缀 40.2 万条）+ 跨平台接口层（`src/platform/platform.hpp`、`src/app/`）+ Win32 正式应用 `WordLens.exe`（编译零警告、运行验证通过）。
 
 - [x] 使用 `tools/ime_probe.exe` 在本机实测微软拼音 UIA 候选读取（用户已确认可捕获当前输入法内容）
 - [x] 用户单词本的编辑入口与默认空文件落盘（`user_wordbook.tsv` 存 `%LOCALAPPDATA%\WordLens\`，自动创建带示例注释的 UTF-8 BOM 空模板；设置页支持打开/创建与自定义路径，保存后立即生效）
@@ -60,7 +60,7 @@
 ## 四、仓库文件约定
 
 - `README.md`：项目简介、功能、下载便携版、开源发布、快速开始与扩展入口
-- `package.bat`：一键打包便携版入口（薄封装 `tools/package_release.ps1`）
+- `package_win.bat`：一键打包便携版入口（薄封装 `tools/package_release.ps1`）
 - `LICENSE`：程序代码 MIT 授权（词典数据授权独立，见 `dict/NOTICE.md` 与 `dict/ECDICT-NOTICE.md`）
 - `.github/workflows/release.yml`：tag 触发自动构建、测试、打包并上传 Release
 - `packaging/README-START.txt`：便携版随包中文快速上手模板

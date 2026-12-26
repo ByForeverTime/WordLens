@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 rem One-click release packaging: delegates to tools\package_release.ps1
-rem Extra arguments are forwarded, e.g. package.bat -SkipFetch
+rem Extra arguments are forwarded, e.g. package_win.bat -SkipFetch
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\package_release.ps1" %*
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" (
