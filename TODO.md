@@ -19,6 +19,8 @@
 - [x] **用户单词本最高优先级，默认为空**：用户可自行填充生僻词、领域词或不想发往外部翻译请求的词；查询顺序 `用户单词本 → 本地词典 → 本地增强 → 外部 HTTP → 外部大模型`，命中即短路，绝不触发外部请求。
 - [x] **提交规范**：本地 Git 仓库（暂不推远端），每次重大改动一次 commit，Conventional Commits + 中文描述。
 - [x] **单元测试**：核心逻辑必须配单元测试，防止后续改动引入回归。
+- [x] **UI 设计已确认**（`documents/UI设计文档.md`）：固定右上角 440px 面板、最多 7 行、单行 34px / 双行 54px；主题 3 选（浅色/暗色/跟随系统，默认跟随系统）；顶栏 `×` 仅隐藏面板，**彻底退出只在托盘右键菜单**；支持点击候选行复制释义。
+- [x] **跨平台预留**：`src/core/` 与 `src/app/` 保持纯 C++17 可移植；窗口/托盘/热键/输入监听/剪贴板/主题检测抽象为 `src/platform/platform.hpp`，本轮只实现 `src/platform/win/`，`src/platform/mac/` 留待后续，不改核心层。
 
 ## 二、扩展边界（主程序不关心具体实现）
 
@@ -29,14 +31,14 @@
 ## 三、待办事项（TODO）
 
 ### P0 / P1（当前阶段）
-> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 110 项单元测试（`tests/`，MSVC 19.51 实测通过）。
+> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 110 项单元测试（`tests/`，MSVC 19.51 实测通过）+ 本地词典数据落地与翻译链路自检（`ime_probe --selftest` PASS：中→英 12.1 万条、英→中/前缀 40.2 万条）+ 跨平台接口层（`src/platform/platform.hpp`、`src/app/`）+ Win32 正式应用 `WordLens.exe`（编译零警告、运行验证通过）。
 
-- [ ] 使用 `tools/ime_probe.exe` 在本机实测微软拼音 UIA 候选读取（输入 `ship` 等，确认候选与耗时正常）
+- [x] 使用 `tools/ime_probe.exe` 在本机实测微软拼音 UIA 候选读取（用户已确认可捕获当前输入法内容）
 - [ ] 用户单词本的编辑入口与默认空文件落盘（`user_wordbook.tsv` 存 `%LOCALAPPDATA%\WordLens\`）
-- [ ] Win32 应用层：`RegisterHotKey`（F11/F12 + 自定义/冲突提示）、托盘图标、单实例互斥量、固定分层面板（GDI/GDI+ + `UpdateLayeredWindow`）。
-- [ ] 全局触发层：独立线程 `WH_KEYBOARD_LL`（只累积字母、不吞键）与 `WINEVENT_OUTOFCONTEXT` 极轻哨兵（关闭态仅判断是否有候选窗）。
-- [ ] 模式一内置适配器：`MsPinyinProvider`，后台 STA 线程 UIA 限深/AutomationId 双策略读取微软拼音候选；F11 开启时立即补读一次。
-- [ ] 词典数据落地：将 CC-CEDICT（`dict/NOTICE.md`，CC BY-SA 4.0）与 ECDICT（MIT）生成随包数据文件，接入 `LocalDictionary`。
+- [x] Win32 应用层：`RegisterHotKey`（F11/F12 + 自定义/冲突提示）、托盘图标（右键彻底退出）、单实例互斥量、固定分层面板（GDI + `UpdateLayeredWindow`，440px/7 行、主题 3 选默认跟随系统、点击行复制、顶栏 × 仅隐藏）、设置窗口。
+- [x] 全局触发层：独立线程 `WH_KEYBOARD_LL`（只累积字母、不吞键，受总开关门控）与 `WINEVENT_OUTOFCONTEXT` 极轻哨兵（关闭态仅判断是否有候选窗）。
+- [x] 模式一内置适配器：`MsPinyinProvider`，后台 STA 线程手写 COM UIA 限深读取微软拼音候选；F11 开启时立即补读一次（`AppRuntime::tick()` 80 ms 调度链）。
+- [x] 词典数据落地：`dict/cedict.txt`（CC-CEDICT，CC BY-SA 4.0，见 `dict/NOTICE.md`）+ `dict/ecdict.csv`（ECDICT，MIT，见 `dict/ECDICT-NOTICE.md`），已接入 `LocalDictionary`；修复 CC-CEDICT 繁简字段解析（取简体列），翻译链路自检通过（`视频→video`、`适配→adaptation`、`ship→[ʃip] n. 船, 舰...`、`spin→spin/spindle/spine...`）。
 - [ ] 打包：单 exe + `dict/`，`/MT` 静态 CRT 免装运行库。
 
 ### P2（稳健性）

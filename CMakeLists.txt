@@ -37,3 +37,34 @@ target_compile_definitions(ime_probe PRIVATE
     $<$<BOOL:${WORDLENS_PROBE_DEBUG}>:WORDLENS_PROBE_DEBUG>
 )
 target_link_libraries(ime_probe PRIVATE wordlens_core user32 ole32 oleaut32)
+
+# 可移植层：平台抽象 + 应用编排（core / app 不依赖 Win32，供未来 macOS 复用）
+add_library(wordlens_platform STATIC
+    src/platform/settings.cpp
+)
+target_include_directories(wordlens_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
+target_link_libraries(wordlens_platform PUBLIC wordlens_core)
+
+add_library(wordlens_app STATIC
+    src/app/app_runtime.cpp
+)
+target_include_directories(wordlens_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/app)
+target_link_libraries(wordlens_app PUBLIC wordlens_core wordlens_platform)
+
+# Windows 应用层：Win32 平台实现 + 正式可执行程序
+if(WIN32)
+    add_library(wordlens_win STATIC
+        src/platform/win/win_overlay.cpp
+        src/platform/win/win_platform.cpp
+        src/platform/win/ime_monitor.cpp
+        src/platform/win/ms_pinyin_provider.cpp
+        src/platform/win/settings_dialog.cpp
+    )
+    target_include_directories(wordlens_win PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/win)
+    target_compile_definitions(wordlens_win PUBLIC NOMINMAX)
+    target_link_libraries(wordlens_win PUBLIC wordlens_app
+        user32 gdi32 shell32 ole32 oleaut32 advapi32 comctl32)
+
+    add_executable(WordLens WIN32 src/platform/win/win_main.cpp)
+    target_link_libraries(WordLens PRIVATE wordlens_win)
+endif()

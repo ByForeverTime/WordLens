@@ -56,17 +56,41 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 
 脚本会自动探测 MSVC / Windows SDK 环境，构建到仓库下的 `.\build`（已被 `.gitignore` 忽略，不提交到 git；可通过环境变量 `BUILD_DIR` 覆盖），并运行单元测试。执行结束后会暂停等待按任意键关闭窗口（设置环境变量 `BUILD_NO_PAUSE=1` 可跳过暂停）。
 
-### 1. 验证输入法候选链路（当前可用）
+### 0. 运行正式应用（WordLens.exe）
+
+```bat
+.\build\WordLens.exe
+```
+
+- **F11**：总开关（显示/隐藏面板并启停功能；可自定义）；输入到一半按 F11 会立即补读当前候选。
+- **F12**：模式切换（可自定义），严格二选一：模式一 IME 候选翻译 / 模式二 英文前缀补全。
+- **托盘**：右下角图标右键提供「显示/隐藏」「切换模式」「设置」「彻底退出」；顶栏 `×` 仅隐藏面板，不退出程序。
+- **面板**：固定右上角 440 px、最多 7 行；主题 3 选（浅色/暗色/跟随系统，默认跟随系统）；点击候选行复制释义；设置窗口可调主题、布局、字号、比例、编号、透明与热键。
+- 配置存 `%LOCALAPPDATA%\WordLens\settings.json`，位置存 `pos.json`，词典按「exe 同级 `dict/` → exe 上级 `dict/` → 当前目录 `dict/`」查找。
+
+### 1. 词典数据与翻译链路自检
+
+把 `cedict.txt`（CC-CEDICT，中→英）与 `ecdict.csv`（ECDICT，英→中 / 前缀补全）放到 `dict/` 下即构成完全离线的本地翻译链路；数据文件已被 `.gitignore` 忽略，授权声明见 `dict/NOTICE.md` 与 `dict/ECDICT-NOTICE.md`。探针按「exe 同级 `dict/` → exe 上级 `dict/` → 当前目录 `dict/`」顺序查找。
+
+无需打字即可验证翻译链路（对 `ship` 候选与 `spin` 前缀做一次完整渲染）：
+
+```bat
+.\build\ime_probe.exe --selftest
+```
+
+链路顺序：`ICandidateProvider` 产出 `CandidateSnapshot` → `Translator` 先查用户单词本（命中即短路）→ 本地词典（中→英 CC-CEDICT / 英→中 ECDICT / 模式二前缀索引）→ 未命中时走 `IDictionaryBackend` 外部后端。
+
+### 2. 验证输入法候选链路（当前可用）
 
 ```bat
 .\build\ime_probe.exe
 ```
 
-菜单回车选 `[1] 微软拼音（Windows 自带，UIA 零注入）`，然后在任意输入框用微软拼音打字，控制台实时打印拼音、候选词与 UIA 读取耗时；Ctrl+C 退出。`ime_probe` 实现了 `ICandidateProvider`，可同时验证插件契约。
+菜单回车选 `[1] 微软拼音（Windows 自带，UIA 零注入）`，然后在任意输入框用微软拼音打字，控制台实时打印拼音、候选词、中英释义与 UIA 读取耗时；Ctrl+C 退出。`ime_probe` 实现了 `ICandidateProvider`，可同时验证插件契约。
 
 调试/UIA 树 dump 输出默认关闭；需要排查时运行 `.\build\ime_probe.exe --debug`，或在 CMake 配置时加 `-DWORDLENS_PROBE_DEBUG=ON` 使其默认开启。
 
-### 2. 运行单元测试
+### 3. 运行单元测试
 
 ```bat
 .\build\wordlens_tests.exe
@@ -84,6 +108,7 @@ WordLens/
 ├─ documents/
 │  ├─ 目录介绍.md            # 目录职责、构建与扩展指引
 │  ├─ 设计文档.md            # 完整设计文档（v0.8）
+│  ├─ UI设计文档.md          # 面板/主题/交互规格与跨平台预留架构
 │  └─ 架构文档.html          # 可视化架构图（单页 HTML）
 ├─ src/core/                 # 可移植 C++17 核心逻辑（不依赖 Win32，配单元测试）
 │  ├─ types.hpp              # 数据契约
@@ -92,7 +117,13 @@ WordLens/
 │  ├─ dictionary.*           # CC-CEDICT / ECDICT 解析、词形还原、前缀索引
 │  ├─ translator.*           # IDictionaryBackend 与优先级链渲染
 │  └─ ime_adapter.hpp        # ICandidateProvider 输入法插件接口
-├─ src/app/                  # Win32 应用层（TODO：热键、托盘、UIA、面板）
+├─ src/app/                  # 可移植应用编排（AppRuntime：80ms 调度链、模式门控）
+├─ src/platform/
+│  ├─ platform.hpp           # 跨平台接口（IOverlayView / IPlatformServices / UiSettings）
+│  ├─ settings.cpp           # 主题解析与 INI 设置读写（平台无关）
+│  └─ win/                  # Win32 实现：分层面板/托盘/热键/钩子/UIA Provider/设置窗口
+│     └─ (mac/ 预留，后续实现不改 core 与 app)
+├─ dict/                     # 本地词典数据（NOTICE.md / ECDICT-NOTICE.md 入库，数据文件忽略）
 ├─ tools/ime_probe.cpp       # 控制台候选链路验证工具
 └─ tests/                    # 零第三方单元测试
 ```
@@ -105,13 +136,13 @@ WordLens/
 
 ## 当前进度
 
-**已完成**：核心状态机、用户单词本、本地词典与前缀索引、翻译优先级链与外部后端接口、输入法适配接口、110 项单元测试、`tools/ime_probe` 控制台链路验证工具。
+**已完成**：核心状态机、用户单词本、本地词典与前缀索引、翻译优先级链与外部后端接口、输入法适配接口、110 项单元测试、`tools/ime_probe` 控制台链路验证工具、真实词典数据落地、**Win32 正式应用 `WordLens.exe`（F11/F12、托盘、分层面板、点击复制、设置窗口、主题 3 选默认跟随系统）**、跨平台接口预留。
 
-**待办**（详见 `TODO.md`）：Win32 应用层（F11/F12 热键、托盘、分层面板）、微软拼音 UIA Provider 接入主程序、真实词典数据落地、用户单词本编辑入口、OCR 兜底、进程外插件协议、在线与大模型后端示例。
+**待办**（详见 `TODO.md`）：用户单词本编辑入口、离线词典二进制索引优化、OCR 兜底、UIPI 与排除应用列表、进程外插件协议、在线与大模型后端示例、macOS 平台实现。
 
 ## 数据与授权
 
-- 计划使用 [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict)（CC BY-SA 4.0，分发须署名并相同方式共享）与 [ECDICT](https://github.com/skywind3000/ECDICT)（MIT），分别附 `NOTICE.md`；本仓库目前尚未附带词典数据文件与代码 LICENSE 文件。
+- 本地词典数据（`dict/cedict.txt`、`dict/ecdict.csv`）已落地并被 `.gitignore` 忽略，分发时须连同 `dict/NOTICE.md`（[CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict)，CC BY-SA 4.0）与 `dict/ECDICT-NOTICE.md`（[ECDICT](https://github.com/skywind3000/ECDICT)，MIT）一起保留。
 - 默认离线、不上传输入内容；开启外部翻译时仅发送未命中词条文本，且用户单词本命中不会触发任何外部请求。
 
 ## 文档索引
@@ -119,4 +150,5 @@ WordLens/
 - [设计文档](documents/设计文档.md) — 约束、技术选型、接口草案与里程碑
 - [架构文档](documents/架构文档.html) — 可视化状态机与分层架构
 - [目录介绍](documents/目录介绍.md) — 目录职责与构建/扩展细节
+- [UI设计文档](documents/UI设计文档.md) — 面板规格、主题、交互与跨平台预留架构
 - [必要事项清单](TODO.md) — 长期约束与待办

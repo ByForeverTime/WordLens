@@ -1,0 +1,176 @@
+#include "app_runtime.hpp"
+
+#include <algorithm>
+#include <iostream>
+
+namespace wordlens::app {
+
+AppRuntime::AppRuntime(platform::IOverlayView& view,
+                       platform::IPlatformServices& services,
+                       const platform::UiSettings& settings)
+    : view_(view), services_(services), settings_(settings),
+      controller_(true, settings.initial_mode) {}
+
+AppRuntime::~AppRuntime() {
+    if (provider_) provider_->stop();
+    if (loader_.joinable()) loader_.join();
+}
+
+bool AppRuntime::init(const std::filesystem::path& data_dir,
+                      const std::filesystem::path& dict_dir) {
+    std::error_code ec;
+    std::filesystem::create_directories(data_dir, ec);
+
+    // 用户单词本默认为空，命中即短路
+    const auto wb_path = data_dir / "user_wordbook.tsv";
+    if (std::filesystem::exists(wb_path)) wordbook_.load(wb_path);
+
+    platform::PanelCallbacks panel_cb;
+    panel_cb.on_copy_row = [this](size_t i) { onCopyRow(i); };
+    panel_cb.on_hide = [this]() { onHidePanel(); };
+    panel_cb.on_settings = [this]() { onSettings(); };
+    panel_cb.on_move = [this, data_dir](int x, int y) {
+        settings_.panel_x = x;
+        settings_.panel_y = y;
+        platform::saveSettings(data_dir / "settings.json", settings_);
+    };
+    view_.init(panel_cb);
+
+    platform::TrayCallbacks tray_cb;
+    tray_cb.on_toggle_enabled = [this]() { onToggleEnabled(); };
+    tray_cb.on_toggle_mode = [this]() { onToggleMode(); };
+    tray_cb.on_settings = [this]() { onSettings(); };
+    tray_cb.on_quit = [this]() { services_.quit(); };
+    services_.initTray(tray_cb);
+
+    if (!services_.registerHotkey(settings_.toggle_key, 0) ||
+        !services_.registerHotkey(settings_.mode_key, 1)) {
+        services_.showNotice(L"热键注册失败（可能被其他程序占用），请在设置中自定义");
+    }
+
+    services_.startInputMonitor(
+        [this](wchar_t ch) { onLetter(ch); },
+        [this]() { onBackspace(); },
+        [this]() { onClearLetters(); });
+
+    provider_ = services_.createCandidateProvider();
+    if (provider_) provider_->init(ProviderContext{});
+
+    loadDictionaryAsync(dict_dir);
+    return true;
+}
+
+void AppRuntime::loadDictionaryAsync(const std::filesystem::path& dict_dir) {
+    loader_ = std::thread([this, dict_dir]() {
+        auto dict = std::make_shared<LocalDictionary>();
+        const auto cedict = dict_dir / "cedict.txt";
+        const auto ecdict = dict_dir / "ecdict.csv";
+        if (std::filesystem::exists(cedict)) dict->loadCcCedict(cedict);
+        if (std::filesystem::exists(ecdict)) dict->loadEcdictCsv(ecdict);
+        if (dict->zhEntryCount() > 0 || dict->enEntryCount() > 0) dict->buildPrefixIndex();
+        auto tr = std::make_shared<Translator>(*dict, &wordbook_);
+        {
+            std::lock_guard<std::mutex> lk(dict_mu_);
+            dict_ = std::move(dict);
+            translator_ = std::move(tr);
+        }
+        dict_ready_.store(true);
+    });
+}
+
+void AppRuntime::onToggleEnabled() {
+    const bool now = controller_.toggleEnabled();
+    if (now) {
+        onShowPanel();
+        if (provider_) provider_->start();
+    } else {
+        if (provider_) provider_->stop();
+        view_.hide();
+    }
+}
+
+void AppRuntime::onToggleMode() {
+    controller_.toggleMode();
+    if (provider_) {
+        if (controller_.shouldReadCandidates()) provider_->start();
+        else provider_->stop();
+    }
+    if (controller_.enabled()) onShowPanel();
+}
+
+void AppRuntime::onShowPanel() {
+    panel_hidden_ = false;
+    view_.show();
+    last_render_key_.clear();
+}
+
+void AppRuntime::onHidePanel() {
+    panel_hidden_ = true;
+    view_.hide();
+}
+
+void AppRuntime::onCopyRow(size_t row_index) {
+    if (row_index >= current_rows_.size()) return;
+    const auto& row = current_rows_[row_index];
+    const std::wstring text = row.gloss == L"—" ? row.source_text : row.gloss;
+    if (!text.empty()) services_.setClipboard(text);
+}
+
+void AppRuntime::onSettings() {
+    // 设置窗口由平台层实现，读写 settings_ 并保存
+}
+
+void AppRuntime::onLetter(wchar_t ch) {
+    if (!controller_.shouldCollectLetters()) return;
+    controller_.feedLetter(ch);
+}
+
+void AppRuntime::onBackspace() {
+    if (!controller_.shouldCollectLetters()) return;
+    controller_.backspace();
+}
+
+void AppRuntime::onClearLetters() {
+    controller_.clearLetters();
+}
+
+void AppRuntime::tick() {
+    if (!controller_.enabled() || panel_hidden_) return;
+
+    std::shared_ptr<Translator> tr;
+    {
+        std::lock_guard<std::mutex> lk(dict_mu_);
+        tr = translator_;
+    }
+    if (!tr) return; // 词典仍在后台加载
+
+    std::vector<DisplayRow> rows;
+    std::wstring composition;
+    const Mode mode = controller_.mode();
+
+    if (mode == Mode::Ime) {
+        if (provider_) {
+            const auto snap = provider_->poll();
+            if (controller_.acceptCandidateSnapshot(snap)) {
+                composition = snap.composition;
+                rows = tr->renderIme(snap, static_cast<size_t>(settings_.max_rows));
+            }
+        }
+    } else {
+        composition = controller_.letters();
+        if (!composition.empty()) {
+            rows = tr->renderPrefix(composition, static_cast<size_t>(settings_.max_rows));
+        }
+    }
+
+    std::wstring key = (mode == Mode::Ime ? L"1|" : L"2|") + composition;
+    for (const auto& r : rows) {
+        key += L"\x1F" + r.source_text + L"\x1F" + r.gloss + L"\x1F" + r.tag;
+    }
+    if (key == last_render_key_) return;
+    last_render_key_ = std::move(key);
+    current_rows_ = std::move(rows);
+    view_.render(current_rows_, composition, mode, settings_, services_.isSystemDark());
+}
+
+} // namespace wordlens::app

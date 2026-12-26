@@ -1,0 +1,196 @@
+#include "ms_pinyin_provider.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <string>
+#include <vector>
+
+namespace wordlens::platform::win {
+namespace {
+
+template <typename T>
+class ComPtr {
+public:
+    ComPtr() = default;
+    explicit ComPtr(T* p) : p_(p) {}
+    ~ComPtr() { if (p_) p_->Release(); }
+    ComPtr(const ComPtr&) = delete;
+    ComPtr& operator=(const ComPtr&) = delete;
+    ComPtr(ComPtr&& o) noexcept : p_(o.p_) { o.p_ = nullptr; }
+    ComPtr& operator=(ComPtr&& o) noexcept {
+        if (this != &o) { if (p_) p_->Release(); p_ = o.p_; o.p_ = nullptr; }
+        return *this;
+    }
+    T* get() const { return p_; }
+    T** put() { return &p_; }
+    T* detach() noexcept { T* p = p_; p_ = nullptr; return p; }
+    T* operator->() const { return p_; }
+    explicit operator bool() const { return p_ != nullptr; }
+private:
+    T* p_ = nullptr;
+};
+
+std::wstring bstrToWide(BSTR b) {
+    return b ? std::wstring(b, SysStringLen(b)) : std::wstring();
+}
+
+bool getChildren(IUIAutomation* uia, IUIAutomationElement* node,
+                 IUIAutomationElementArray** out) {
+    ComPtr<IUIAutomationCondition> cond;
+    if (FAILED(uia->CreateTrueCondition(cond.put())) || !cond) return false;
+    return SUCCEEDED(node->FindAll(TreeScope_Children, cond.get(), out));
+}
+
+bool isCandidateContainer(CONTROLTYPEID ct, const std::wstring& name,
+                          const std::wstring& id) {
+    if (id.compare(0, 4, L"IME_") == 0 ||
+        id.find(L"Candidate") != std::wstring::npos) return true;
+    if ((name.find(L"候选项") != std::wstring::npos ||
+         name.find(L"Candidate") != std::wstring::npos) &&
+        (ct == UIA_ListControlTypeId || ct == UIA_MenuControlTypeId || ct == 50033)) {
+        return true;
+    }
+    return false;
+}
+
+bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
+                  IUIAutomationElement** out) {
+    if (!node || depth > 5) return false;
+    ComPtr<IUIAutomationElementArray> arr;
+    if (!getChildren(uia, node, arr.put()) || !arr) return false;
+    int len = 0;
+    arr->get_Length(&len);
+    for (int i = 0; i < len; ++i) {
+        ComPtr<IUIAutomationElement> child;
+        if (FAILED(arr->GetElement(i, child.put())) || !child) continue;
+        BSTR name = nullptr, id = nullptr;
+        CONTROLTYPEID ct = 0;
+        child->get_CurrentName(&name);
+        child->get_CurrentAutomationId(&id);
+        child->get_CurrentControlType(&ct);
+        const std::wstring n = bstrToWide(name), aid = bstrToWide(id);
+        if (name) SysFreeString(name);
+        if (id) SysFreeString(id);
+        if (isCandidateContainer(ct, n, aid)) {
+            *out = child.detach();
+            return true;
+        }
+        if (findPanelRaw(uia, child.get(), depth + 1, out)) return true;
+    }
+    return false;
+}
+
+void collectListItems(IUIAutomation* uia, IUIAutomationElement* node, int depth,
+                      std::vector<std::wstring>& out) {
+    if (!node || depth > 3 || out.size() >= 16) return;
+    ComPtr<IUIAutomationElementArray> arr;
+    if (!getChildren(uia, node, arr.put()) || !arr) return;
+    int len = 0;
+    arr->get_Length(&len);
+    static const std::wstring kButtons[] = {
+        L"上一页", L"下一页", L"表情符号和符号", L"搜索建议",
+        L"Previous page", L"Next page", L"Emoji and symbols", L"Search suggestion"
+    };
+    for (int i = 0; i < len; ++i) {
+        ComPtr<IUIAutomationElement> child;
+        if (FAILED(arr->GetElement(i, child.put())) || !child) continue;
+        CONTROLTYPEID ct = 0;
+        child->get_CurrentControlType(&ct);
+        if (ct == UIA_ListItemControlTypeId) {
+            BSTR name = nullptr;
+            child->get_CurrentName(&name);
+            const std::wstring n = bstrToWide(name);
+            if (name) SysFreeString(name);
+            if (!n.empty() &&
+                std::find(std::begin(kButtons), std::end(kButtons), n) == std::end(kButtons)) {
+                out.push_back(n);
+            }
+        } else {
+            collectListItems(uia, child.get(), depth + 1, out);
+        }
+    }
+}
+
+bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
+    out.clear();
+    ComPtr<IUIAutomationElement> root;
+    if (FAILED(uia->GetRootElement(root.put())) || !root) return false;
+    IUIAutomationElement* panel_raw = nullptr;
+    findPanelRaw(uia, root.get(), 0, &panel_raw);
+    if (!panel_raw) return false;
+    ComPtr<IUIAutomationElement> panel(panel_raw);
+    collectListItems(uia, panel.get(), 0, out);
+    return !out.empty();
+}
+
+} // namespace
+
+MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor) : monitor_(monitor) {}
+
+MsPinyinProvider::~MsPinyinProvider() { stop(); }
+
+ProviderInfo MsPinyinProvider::info() const {
+    return {L"ms-pinyin", L"微软拼音（UIA 零注入）", CAP_COMPOSITION};
+}
+
+void MsPinyinProvider::start() {
+    if (running_.load()) return;
+    running_.store(true);
+    worker_ = std::thread([this] { loop(); });
+}
+
+void MsPinyinProvider::stop() {
+    running_.store(false);
+    if (worker_.joinable()) worker_.join();
+}
+
+CandidateSnapshot MsPinyinProvider::poll() const noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    return latest_;
+}
+
+void MsPinyinProvider::loop() {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return;
+    ComPtr<IUIAutomation> uia;
+    if (FAILED(CoCreateInstance(CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_IUIAutomation, reinterpret_cast<void**>(uia.put()))) || !uia) {
+        CoUninitialize();
+        return;
+    }
+    bool had_items = false;
+    while (running_.load()) {
+        const bool active = monitor_.active(3.0);
+        if (active || had_items) {
+            std::vector<std::wstring> items;
+            bool ok = false;
+            for (int attempt = 0; attempt < 3 && (!ok || items.empty()); ++attempt) {
+                if (attempt > 0) std::this_thread::sleep_for(std::chrono::milliseconds(60));
+                try { ok = readMspyCandidates(uia.get(), items); } catch (...) { ok = false; }
+            }
+            if (ok && !items.empty()) {
+                had_items = true;
+                std::lock_guard<std::mutex> lk(mu_);
+                CandidateSnapshot s;
+                s.revision = ++revision_;
+                s.ime_id = L"ms-pinyin";
+                s.composition = monitor_.typed();
+                s.candidates = std::move(items);
+                latest_ = std::move(s);
+            } else {
+                if (had_items) {
+                    had_items = false;
+                    monitor_.clear();
+                }
+                std::lock_guard<std::mutex> lk(mu_);
+                latest_ = CandidateSnapshot{};
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(active ? 120 : 500));
+        } else {
+            if (monitor_.stale(1.5)) monitor_.clear();
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        }
+    }
+    CoUninitialize();
+}
+
+} // namespace wordlens::platform::win

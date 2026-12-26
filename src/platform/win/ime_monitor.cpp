@@ -1,0 +1,104 @@
+#include "ime_monitor.hpp"
+
+#include <cmath>
+
+namespace wordlens::platform::win {
+
+ImeMonitor* ImeMonitor::instance_ = nullptr;
+
+namespace {
+double nowSeconds() {
+    using namespace std::chrono;
+    return duration<double>(steady_clock::now().time_since_epoch()).count();
+}
+} // namespace
+
+void ImeMonitor::start(GateFn enabled, ModeFn mode,
+                       std::function<void(wchar_t)> on_letter,
+                       std::function<void()> on_backspace,
+                       std::function<void()> on_clear) {
+    if (running_.load()) return;
+    enabled_ = std::move(enabled);
+    mode_ = std::move(mode);
+    on_letter_ = std::move(on_letter);
+    on_backspace_ = std::move(on_backspace);
+    on_clear_ = std::move(on_clear);
+    instance_ = this;
+    running_.store(true);
+    worker_ = std::thread([] {
+        HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, &ImeMonitor::hookProc, nullptr, 0);
+        if (!hook) {
+            instance_->running_.store(false);
+            return;
+        }
+        instance_->hook_ = hook;
+        MSG msg;
+        while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        UnhookWindowsHookEx(hook);
+        instance_->hook_ = nullptr;
+    });
+}
+
+void ImeMonitor::stop() {
+    running_.store(false);
+    if (hook_) PostThreadMessageW(GetThreadId(worker_.native_handle()), WM_QUIT, 0, 0);
+    if (worker_.joinable()) worker_.join();
+    if (instance_ == this) instance_ = nullptr;
+}
+
+std::wstring ImeMonitor::typed() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return typed_;
+}
+
+bool ImeMonitor::active(double window) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return (nowSeconds() - last_key_time_) < window;
+}
+
+bool ImeMonitor::stale(double seconds) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return !typed_.empty() && (nowSeconds() - last_key_time_) > seconds;
+}
+
+void ImeMonitor::clear() {
+    std::lock_guard<std::mutex> lk(mu_);
+    typed_.clear();
+}
+
+LRESULT CALLBACK ImeMonitor::hookProc(int nCode, WPARAM wp, LPARAM lp) {
+    auto* self = instance_;
+    if (!self || nCode != HC_ACTION || (wp != WM_KEYDOWN && wp != WM_SYSKEYDOWN)) {
+        return CallNextHookEx(nullptr, nCode, wp, lp);
+    }
+    // 关闭态：不记录任何输入内容与时间戳
+    if (self->enabled_ && !self->enabled_()) {
+        return CallNextHookEx(nullptr, nCode, wp, lp);
+    }
+    const auto* ks = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
+    const DWORD vk = ks->vkCode;
+    const int mode = self->mode_ ? self->mode_() : 1;
+
+    {
+        std::lock_guard<std::mutex> lk(self->mu_);
+        if (vk >= 'A' && vk <= 'Z') {
+            const wchar_t ch = static_cast<wchar_t>(vk - 'A' + 'a');
+            self->typed_.push_back(ch);
+            if (mode == 2 && self->on_letter_) self->on_letter_(ch);
+        } else if (vk == VK_BACK) {
+            if (!self->typed_.empty()) self->typed_.pop_back();
+            if (mode == 2 && self->on_backspace_) self->on_backspace_();
+        } else if (vk == VK_SPACE || vk == VK_RETURN || vk == VK_ESCAPE ||
+                   (vk >= '0' && vk <= '9')) {
+            self->typed_.clear();
+            if (mode == 2 && self->on_clear_) self->on_clear_();
+        }
+        self->last_key_time_ = nowSeconds();
+    }
+    return CallNextHookEx(nullptr, nCode, wp, lp);
+}
+
+} // namespace wordlens::platform::win
