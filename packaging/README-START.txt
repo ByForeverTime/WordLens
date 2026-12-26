@@ -26,7 +26,6 @@ WordLens（词镜）· Windows x64 便携版使用说明
 
 四、目录说明
 - WordLens.exe   主程序
-- ime_probe.exe  可选：候选链路诊断工具（黑窗口，便于排查 UIA 读取问题）
 - dict/          本地词典及授权声明（请勿删除）
 
 五、词典数据与授权

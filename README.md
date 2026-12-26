@@ -64,7 +64,7 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 
 - **免安装**：Release 以 `/MT` 静态链接 CRT，目标机无需安装 VC++ 运行库，也不需要 Python / .NET。
 - **完全离线**：词典（`dict/cedict.txt`、`dict/ecdict.csv`）与授权声明已随包，不联网、不上传输入内容。
-- **仅 Windows 10/11 x64**；包内 `使用说明.txt` 提供中文快速上手，`ime_probe.exe` 可用于排查候选读取问题。
+- **仅 Windows 10/11 x64**；包内 `使用说明.txt` 提供中文快速上手。`ime_probe.exe` 仅作为源码构建中的开发诊断工具，不包含在发布包内。
 
 ## 开源与 GitHub Release 发布
 

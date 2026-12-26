@@ -103,14 +103,11 @@ try {
     # Visual Studio multi-config uses <BuildDir>/<Config>/, NMake single-config uses <BuildDir>/
     $exe = @((Join-Path $BuildDir "$Config\WordLens.exe"), (Join-Path $BuildDir "WordLens.exe")) |
         Where-Object { Test-Path $_ } | Select-Object -First 1
-    $probe = @((Join-Path $BuildDir "$Config\ime_probe.exe"), (Join-Path $BuildDir "ime_probe.exe")) |
-        Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $exe) { throw "WordLens.exe not found in $BuildDir; build $Config first" }
 
     $stage = Join-Path $OutputDir "WordLens-Windows-x64"
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
     Copy-Item $exe (Join-Path $stage "WordLens.exe") -Force
-    if ($probe) { Copy-Item $probe (Join-Path $stage "ime_probe.exe") -Force }
 
     New-Item -ItemType Directory -Force -Path (Join-Path $stage "dict") | Out-Null
     foreach ($f in @("cedict.txt", "ecdict.csv", "NOTICE.md", "ECDICT-NOTICE.md")) {

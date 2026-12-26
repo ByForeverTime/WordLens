@@ -41,7 +41,7 @@
 - [x] 全局触发层：独立线程 `WH_KEYBOARD_LL`（只累积字母、不吞键，受总开关门控）与 `WINEVENT_OUTOFCONTEXT` 极轻哨兵（关闭态仅判断是否有候选窗）。
 - [x] 模式一内置适配器：`MsPinyinProvider`，后台 STA 线程手写 COM UIA 限深读取微软拼音候选；F11 开启时立即补读一次（`AppRuntime::tick()` 80 ms 调度链）。
 - [x] 词典数据落地：`dict/cedict.txt`（CC-CEDICT，CC BY-SA 4.0，见 `dict/NOTICE.md`）+ `dict/ecdict.csv`（ECDICT，MIT，见 `dict/ECDICT-NOTICE.md`），已接入 `LocalDictionary`；修复 CC-CEDICT 繁简字段解析（取简体列），翻译链路自检通过（`视频→video`、`适配→adaptation`、`ship→[ʃip] n. 船, 舰...`、`spin→spin/spindle/spine...`）。
-- [x] 打包：Release `/MT` 静态 CRT 免装运行库，`tools/package_release.ps1` 一键产出 `dist/WordLens-Windows-x64.zip`（含 `WordLens.exe`、`ime_probe.exe`、`dict/`、授权与使用说明）。
+- [x] 打包：Release `/MT` 静态 CRT 免装运行库，`tools/package_release.ps1` 一键产出 `dist/WordLens-Windows-x64.zip`（仅含 `WordLens.exe`、`dict/`、授权与使用说明，不含 `ime_probe.exe`）。
 - [ ] 开源到 GitHub：创建远端仓库、push main、打 `v1.0.0` tag 触发 `.github/workflows/release.yml` 自动发布（当前仅本地仓库，未配置远端）。
 
 ### P2（稳健性）
