@@ -122,7 +122,8 @@ WordLens/
 │  ├─ 目录介绍.md            # 目录职责、构建与扩展指引
 │  ├─ 设计文档.md            # 完整设计文档（v0.8）
 │  ├─ UI设计文档.md          # 面板/主题/交互规格与跨平台预留架构
-│  └─ 架构文档.html          # 可视化架构图（单页 HTML）
+│  ├─ 架构文档.html          # 可视化架构图（单页 HTML）
+│  └─ Win端流程图.html       # Windows 端端到端运行流程图
 ├─ src/core/                 # 可移植 C++17 核心逻辑（不依赖 Win32，配单元测试）
 │  ├─ types.hpp              # 数据契约
 │  ├─ state_machine.*        # F11/F12、双模式门控、revision 去重
@@ -162,6 +163,7 @@ WordLens/
 
 - [设计文档](documents/设计文档.md) — 约束、技术选型、接口草案与里程碑
 - [架构文档](documents/架构文档.html) — 可视化状态机与分层架构
+- [Win端流程图](documents/Win端流程图.html) — Windows 端端到端运行流程
 - [目录介绍](documents/目录介绍.md) — 目录职责与构建/扩展细节
 - [UI设计文档](documents/UI设计文档.md) — 面板规格、主题、交互与跨平台预留架构
 - [必要事项清单](TODO.md) — 长期约束与待办

@@ -62,6 +62,7 @@
 - `documents/目录介绍.md`：目录结构与构建/测试说明
 - `documents/设计文档.md`：完整设计文档（当前 v0.6）
 - `documents/架构文档.html`：可视化架构图（HTML 单页，无外部依赖）
+- `documents/Win端流程图.html`：Windows 端端到端运行流程图
 - `src/core/`：可移植的 C++17 核心逻辑（不依赖 Win32，必须配单元测试）
 - `src/app/`：Win32 应用层与系统适配（热键/托盘/UIA/渲染）
 - `tools/`：独立验证/运维工具（`ime_probe.cpp` 控制台候选链路探针）
