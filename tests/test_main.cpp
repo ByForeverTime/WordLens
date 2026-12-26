@@ -6,6 +6,7 @@ void test_translator();
 void test_wordbook();
 void test_ui_stability();
 void test_empty_read_hold();
+void test_app_render_hold();
 void test_log();
 
 int main() {
@@ -15,6 +16,7 @@ int main() {
     test_wordbook();
     test_ui_stability();
     test_empty_read_hold();
+    test_app_render_hold();
     test_log();
 
     std::cout << "[wordlens] checks=" << wordlens::test::checks

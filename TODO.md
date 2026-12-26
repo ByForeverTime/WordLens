@@ -33,7 +33,7 @@
 ## 三、待办事项（TODO）
 
 ### P0 / P1（当前阶段）
-> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 156 项单元测试（`tests/`，含 UI 稳定性、UIA 读空保持与日志默认关闭回归，MSVC 19.51 实测通过）+ 本地词典数据落地与翻译链路自检（`ime_probe --selftest` PASS：中→英 12.1 万条、英→中/前缀 40.2 万条）+ 跨平台接口层（`src/platform/platform.hpp`、`src/app/`）+ Win32 正式应用 `WordLens.exe`（编译零警告、运行验证通过）。
+> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 183 项单元测试（`tests/`，含 UI 稳定性、UIA 读空保持、应用层渲染保持与日志默认关闭回归，MSVC 19.51 实测通过）+ 本地词典数据落地与翻译链路自检（`ime_probe --selftest` PASS：中→英 12.1 万条、英→中/前缀 40.2 万条）+ 跨平台接口层（`src/platform/platform.hpp`、`src/app/`）+ Win32 正式应用 `WordLens.exe`（编译零警告、运行验证通过）。
 
 - [x] 使用 `tools/ime_probe.exe` 在本机实测微软拼音 UIA 候选读取（用户已确认可捕获当前输入法内容）
 - [ ] 用户单词本的编辑入口与默认空文件落盘（`user_wordbook.tsv` 存 `%LOCALAPPDATA%\WordLens\`）

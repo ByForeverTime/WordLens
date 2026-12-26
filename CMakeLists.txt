@@ -35,8 +35,9 @@ add_executable(wordlens_tests
     tests/test_wordbook.cpp
     tests/test_ui_stability.cpp
     tests/test_log.cpp
+    tests/test_app_render.cpp
 )
-target_link_libraries(wordlens_tests PRIVATE wordlens_core wordlens_base)
+target_link_libraries(wordlens_tests PRIVATE wordlens_app wordlens_core wordlens_base)
 add_test(NAME wordlens_unit_tests COMMAND wordlens_tests)
 
 # 链路验证工具：控制台读取微软拼音候选（实现 ICandidateProvider 契约）

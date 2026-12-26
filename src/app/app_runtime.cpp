@@ -159,13 +159,16 @@ void AppRuntime::tick() {
     const Mode mode = controller_.mode();
 
     if (mode == Mode::Ime) {
+        // 先喂入最新快照做内容级去重，再从稳定后的 currentSnapshot() 渲染。
+        // 绝不能只在 acceptCandidateSnapshot() 返回 true 时才填 rows：
+        // 内容未变返回 false 时会把 rows 留空并计算出新的渲染 key，导致
+        // 「翻译刚出现就被下一轮 tick 刷成空白」。
         if (provider_) {
-            const auto snap = provider_->poll();
-            if (controller_.acceptCandidateSnapshot(snap)) {
-                composition = snap.composition;
-                rows = tr->renderIme(snap, static_cast<size_t>(settings_.max_rows));
-            }
+            controller_.acceptCandidateSnapshot(provider_->poll());
         }
+        const auto& stable = controller_.currentSnapshot();
+        composition = stable.composition;
+        rows = tr->renderIme(stable, static_cast<size_t>(settings_.max_rows));
     } else {
         composition = controller_.letters();
         if (!composition.empty()) {
