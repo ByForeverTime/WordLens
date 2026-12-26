@@ -4,6 +4,7 @@
 #include "ime/provider.hpp"
 #include "mac_overlay.hpp"
 #include "mac_settings.hpp"
+#include "log/log.hpp"
 
 using namespace wordlens;
 using namespace wordlens::platform;
@@ -71,10 +72,17 @@ public:
         bool second = registerHotkey(s.mode_key, 1);
         return first && second;
     }
+    void configureLog(const UiSettings& s) {
+        auto& log = base::Logger::instance();
+        log.setLevel(base::LogLevel(s.log_level));
+        log.setMaxBytes(size_t(s.log_max_kb) * 1024);
+        log.setPath(s.log_path.empty() ? data / "panel.log" : fs::path(s.log_path));
+        log.setEnabled(s.enable_log);
+    }
     void editSettings() {
         auto& current = runtime->mutableSettings();
         auto draft = current;
-        if (!macos::settings::edit(draft)) return;
+        if (!macos::settings::edit(draft, data)) return;
         bool changed = formatHotkey(current.toggle_key) != formatHotkey(draft.toggle_key) ||
                        formatHotkey(current.mode_key) != formatHotkey(draft.mode_key);
         if (changed && !bindKeys(draft)) {
@@ -88,7 +96,9 @@ public:
             return;
         }
         current = draft;
+        configureLog(current);
         runtime->applySettings(data);
+        logDiag(L"[app] settings applied");
     }
     void perform(NSInteger action) {
         switch (action) {
@@ -131,7 +141,11 @@ public:
         alert.informativeText = ns(text);
         [alert runModal];
     }
-    void logDiag(const std::wstring&) override {}
+    void logDiag(const std::wstring& line) override {
+        auto offset = line.find(L" comp=");
+        base::Logger::instance().log(offset == std::wstring::npos ? base::LogLevel::Info : base::LogLevel::Debug,
+                                    line.substr(0, offset));
+    }
     void setClipboard(const std::wstring& text) override {
         [NSPasteboard.generalPasteboard clearContents];
         [NSPasteboard.generalPasteboard setString:ns(text) forType:NSPasteboardTypeString];
@@ -195,6 +209,7 @@ int main() {
         auto dict = fs::path(NSBundle.mainBundle.resourceURL.fileSystemRepresentation) / "dict";
         UiSettings settings;
         loadSettings(services.data / "settings.json", settings);
+        services.configureLog(settings);
         auto view = macos::makeOverlay();
         app::AppRuntime runtime(*view, services, settings);
         services.runtime = &runtime;
