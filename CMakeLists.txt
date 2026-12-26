@@ -89,6 +89,19 @@ if(APPLE)
     target_compile_options(wordlens_mac PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     target_link_libraries(wordlens_mac PUBLIC wordlens_app "-framework AppKit" "-framework Carbon"
         "-framework ApplicationServices" "-framework CoreGraphics")
+    add_executable(WordLens MACOSX_BUNDLE src/platform/mac/mac_main.mm)
+    set_target_properties(WordLens PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.wordlens.desktop" MACOSX_BUNDLE_BUNDLE_NAME "WordLens")
+    target_compile_options(WordLens PRIVATE -fobjc-arc)
+    target_link_libraries(WordLens PRIVATE wordlens_mac)
+    foreach(resource cedict.txt ecdict.csv NOTICE.md ECDICT-NOTICE.md)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/dict/${resource}")
+            target_sources(WordLens PRIVATE dict/${resource})
+            set_source_files_properties(dict/${resource} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/dict)
+        else()
+            message(WARNING "WordLens 缺少 dict/${resource}，补齐后请重新配置 CMake")
+        endif()
+    endforeach()
 endif()
 
 # Windows 应用层：Win32 平台实现 + 正式可执行程序
