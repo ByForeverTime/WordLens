@@ -77,6 +77,7 @@ private:
     std::function<void()> on_settings_cb_;
     bool panel_hidden_ = false;
     std::vector<DisplayRow> current_rows_;
+    std::wstring current_composition_;
     std::wstring last_render_key_;
 };
 
