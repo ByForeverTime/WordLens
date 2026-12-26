@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>词镜 · 架构文档</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --card: #ffffff; --ink: #1b2330; --sub: #5b6778;
+    --line: #dde3ec; --blue: #2563eb; --blue-bg: #eff5ff;
+    --teal: #0d9488; --teal-bg: #eefaf7; --amber: #b45309; --amber-bg: #fef6e7;
+    --gray-bg: #f1f4f8;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+         line-height: 1.65; font-size: 14px; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 32px 24px 64px; }
+  header { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 26px; }
+  h1 { font-size: 26px; font-weight: 600; margin: 0 0 6px; letter-spacing: .5px; }
+  h2 { font-size: 17px; font-weight: 600; margin: 34px 0 12px; padding-left: 10px;
+       border-left: 3px solid var(--blue); }
+  h3 { font-size: 14px; font-weight: 600; margin: 18px 0 8px; }
+  p { margin: 8px 0; color: var(--sub); }
+  .lead { color: var(--sub); margin: 0; }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .tag { font-size: 12px; padding: 4px 10px; border-radius: 999px;
+         background: var(--blue-bg); color: var(--blue); border: 1px solid #cfe0ff; }
+  .tag.g { background: var(--gray-bg); color: var(--sub); border-color: var(--line); }
+  .tag.a { background: var(--amber-bg); color: var(--amber); border-color: #f4dfb8; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 18px 20px; margin: 14px 0; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+  .grid .card { margin: 0; }
+  pre { background: #f3f6fa; border: 1px solid var(--line); border-radius: 8px;
+        padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.55;
+        color: #243044; font-family: "Cascadia Mono", Consolas, monospace; margin: 8px 0 0; }
+  svg { display: block; width: 100%; height: auto; }
+  .legend { font-size: 12px; color: var(--sub); margin-top: 8px; }
+  .k-blue { color: var(--blue); font-weight: 600; }
+  .k-teal { color: var(--teal); font-weight: 600; }
+  .k-amber { color: var(--amber); font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--sub); font-weight: 600; background: var(--gray-bg); }
+  footer { margin-top: 36px; padding-top: 16px; border-top: 1px solid var(--line);
+           font-size: 12px; color: var(--sub); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>词镜 · 系统架构</h1>
+  <p class="lead">Windows 零注入、离线优先的双模式输入辅助工具 —— 模式一读输入法候选翻译，模式二做英文前缀补全。</p>
+  <div class="tags">
+    <span class="tag">零注入</span>
+    <span class="tag">C++17 · 零第三方库主路径</span>
+    <span class="tag">F11 开关 / F12 模式二选一</span>
+    <span class="tag">ICandidateProvider 插件化</span>
+    <span class="tag">IDictionaryBackend 外部翻译</span>
+    <span class="tag a">OCR 兜底 = TODO (P2)</span>
+  </div>
+</header>
+
+<h2>1. 开关与双模式状态机</h2>
+<div class="card">
+<svg viewBox="0 0 960 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="F11 总开关与 F12 模式切换状态机">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#5b6778" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect x="30" y="40" width="210" height="74" rx="10" fill="#f1f4f8" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="135" y="68" text-anchor="middle" font-size="15" font-weight="600" fill="#1b2330">关闭 · 托盘图标</text>
+  <text x="135" y="92" text-anchor="middle" font-size="12" fill="#5b6778">无采集 · 无渲染 · 无 UIA/OCR</text>
+
+  <rect x="375" y="40" width="215" height="74" rx="10" fill="#eff5ff" stroke="#93b8fb" stroke-width="1"/>
+  <text x="482" y="68" text-anchor="middle" font-size="15" font-weight="600" fill="#1d4ed8">开启 · 面板可见</text>
+  <text x="482" y="92" text-anchor="middle" font-size="12" fill="#3b64a8">F11 立即补读当前候选</text>
+
+  <line x1="240" y1="62" x2="372" y2="62" stroke="#5b6778" stroke-width="1.5" marker-end="url(#ah)"/>
+  <line x1="372" y1="94" x2="240" y2="94" stroke="#5b6778" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="306" y="46" text-anchor="middle" font-size="12" font-weight="600" fill="#2563eb">F11 开启</text>
+  <text x="306" y="116" text-anchor="middle" font-size="12" fill="#5b6778">F11 关闭</text>
+  <text x="135" y="140" text-anchor="middle" font-size="11.5" fill="#5b6778">仅留极轻哨兵：判断是否有候选窗</text>
+
+  <line x1="482" y1="114" x2="482" y2="164" stroke="#5b6778" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="560" y="146" text-anchor="middle" font-size="12" font-weight="600" fill="#2563eb">F12 切换（可自定义）</text>
+
+  <rect x="600" y="166" width="330" height="64" rx="10" fill="#eff5ff" stroke="#93b8fb" stroke-width="1"/>
+  <text x="620" y="191" font-size="14" font-weight="600" fill="#1d4ed8">模式一 · IME 候选翻译</text>
+  <text x="620" y="214" font-size="12" fill="#3b64a8">视频 → video　|　ship → 船 / 运输</text>
+
+  <rect x="30" y="166" width="330" height="64" rx="10" fill="#eefaf7" stroke="#8dd5ca" stroke-width="1"/>
+  <text x="50" y="191" font-size="14" font-weight="600" fill="#0f766e">模式二 · 英文前缀补全</text>
+  <text x="50" y="214" font-size="12" fill="#2b7a70">spin → spin / spine / spindle ...</text>
+
+  <path d="M600 198 L365 198" fill="none" stroke="#5b6778" stroke-width="1.5" marker-end="url(#ah)"/>
+  <path d="M360 182 L595 182" fill="none" stroke="#5b6778" stroke-width="1.5" marker-end="url(#ah)"/>
+  <text x="480" y="236" text-anchor="middle" font-size="11.5" fill="#5b6778">严格二选一，无自动判定；切换时清理上一种模式的残留状态</text>
+</svg>
+</div>
+
+<h2>2. 分层架构</h2>
+<div class="card">
+<svg viewBox="0 0 960 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="词镜分层架构">
+  <defs>
+    <marker id="ah2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M2 1L8 5L2 9" fill="none" stroke="#7a8798" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect x="20" y="20" width="920" height="72" rx="10" fill="#f1f4f8" stroke="#cbd5e1"/>
+  <text x="40" y="44" font-size="13" font-weight="600" fill="#1b2330">应用层（Win32）</text>
+  <rect x="40" y="54" width="190" height="28" rx="6" fill="#ffffff" stroke="#dde3ec"/><text x="135" y="73" text-anchor="middle" font-size="12" fill="#1b2330">F11 / F12 热键与自定义</text>
+  <rect x="245" y="54" width="190" height="28" rx="6" fill="#ffffff" stroke="#dde3ec"/><text x="340" y="73" text-anchor="middle" font-size="12" fill="#1b2330">托盘图标与单实例</text>
+  <rect x="450" y="54" width="220" height="28" rx="6" fill="#ffffff" stroke="#dde3ec"/><text x="560" y="73" text-anchor="middle" font-size="12" fill="#1b2330">固定分层面板（GDI+）</text>
+  <rect x="685" y="54" width="235" height="28" rx="6" fill="#ffffff" stroke="#dde3ec"/><text x="802" y="73" text-anchor="middle" font-size="12" fill="#1b2330">AppController 状态机</text>
+
+  <line x1="480" y1="92" x2="480" y2="118" stroke="#7a8798" stroke-width="1.4" marker-end="url(#ah2)"/>
+
+  <rect x="20" y="118" width="920" height="72" rx="10" fill="#eff5ff" stroke="#bfd6ff"/>
+  <text x="40" y="142" font-size="13" font-weight="600" fill="#1d4ed8">触发与调度层 IActivityTrigger</text>
+  <rect x="40" y="152" width="275" height="28" rx="6" fill="#ffffff" stroke="#d7e5ff"/><text x="177" y="171" text-anchor="middle" font-size="12" fill="#243044">WH_KEYBOARD_LL（字母流，受开关门控）</text>
+  <rect x="330" y="152" width="285" height="28" rx="6" fill="#ffffff" stroke="#d7e5ff"/><text x="472" y="171" text-anchor="middle" font-size="12" fill="#243044">WinEventHook OUTOFCONTEXT（哨兵/唤醒）</text>
+  <rect x="630" y="152" width="290" height="28" rx="6" fill="#ffffff" stroke="#d7e5ff"/><text x="775" y="171" text-anchor="middle" font-size="12" fill="#243044">80 ms 唯一调度链 · poll() 非阻塞</text>
+
+  <line x1="300" y1="190" x2="300" y2="216" stroke="#7a8798" stroke-width="1.4" marker-end="url(#ah2)"/>
+  <line x1="700" y1="190" x2="700" y2="216" stroke="#7a8798" stroke-width="1.4" marker-end="url(#ah2)"/>
+
+  <rect x="20" y="216" width="455" height="108" rx="10" fill="#eff5ff" stroke="#bfd6ff"/>
+  <text x="40" y="240" font-size="13" font-weight="600" fill="#1d4ed8">输入法适配层 ICandidateProvider（模式一）</text>
+  <rect x="40" y="252" width="200" height="58" rx="6" fill="#ffffff" stroke="#d7e5ff"/>
+  <text x="140" y="275" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">MsPinyinProvider</text>
+  <text x="140" y="296" text-anchor="middle" font-size="11" fill="#5b6778">内置 · UIA 双定位策略</text>
+  <rect x="255" y="252" width="200" height="58" rx="6" fill="#fef6e7" stroke="#f2d8a8" stroke-dasharray="4 3"/>
+  <text x="355" y="275" text-anchor="middle" font-size="12" font-weight="600" fill="#b45309">GenericOcrProvider</text>
+  <text x="355" y="296" text-anchor="middle" font-size="11" fill="#b45309">TODO (P2) · 拿不到时才用</text>
+
+  <rect x="490" y="216" width="450" height="108" rx="10" fill="#eefaf7" stroke="#a7e2d8"/>
+  <text x="510" y="240" font-size="13" font-weight="600" fill="#0f766e">扩展：第三方输入法插件（进程外）</text>
+  <rect x="510" y="252" width="205" height="58" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="612" y="275" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">Named Pipe + JSON</text>
+  <text x="612" y="296" text-anchor="middle" font-size="11" fill="#5b6778">崩溃隔离 · 任意语言</text>
+  <rect x="730" y="252" width="190" height="58" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="825" y="275" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">manifest.json</text>
+  <text x="825" y="296" text-anchor="middle" font-size="11" fill="#5b6778">主程序不关心实现细节</text>
+
+  <line x1="300" y1="324" x2="300" y2="350" stroke="#7a8798" stroke-width="1.4" marker-end="url(#ah2)"/>
+  <line x1="700" y1="324" x2="700" y2="350" stroke="#7a8798" stroke-width="1.4" marker-end="url(#ah2)"/>
+
+  <rect x="20" y="350" width="455" height="104" rx="10" fill="#eefaf7" stroke="#a7e2d8"/>
+  <text x="40" y="374" font-size="13" font-weight="600" fill="#0f766e">翻译层 IDictionaryBackend</text>
+  <rect x="40" y="386" width="200" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="140" y="409" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">LocalDictionary（默认）</text>
+  <text x="140" y="429" text-anchor="middle" font-size="11" fill="#5b6778">CC-CEDICT + ECDICT + 前缀索引</text>
+  <rect x="255" y="386" width="200" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="355" y="409" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">Translator 渲染调度</text>
+  <text x="355" y="429" text-anchor="middle" font-size="11" fill="#5b6778">模式判定 · revision 校验</text>
+
+  <rect x="490" y="350" width="450" height="104" rx="10" fill="#eefaf7" stroke="#a7e2d8"/>
+  <text x="510" y="374" font-size="13" font-weight="600" fill="#0f766e">外部翻译实现（可扩展 · 默认关闭）</text>
+  <rect x="510" y="386" width="135" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="577" y="409" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">HTTP API</text>
+  <text x="577" y="429" text-anchor="middle" font-size="11" fill="#5b6778">MyMemory / 百度</text>
+  <rect x="658" y="386" width="130" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="723" y="409" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">AI 大模型</text>
+  <text x="723" y="429" text-anchor="middle" font-size="11" fill="#5b6778">本地小模型优先</text>
+  <rect x="801" y="386" width="120" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="861" y="409" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">自定义词库</text>
+  <text x="861" y="429" text-anchor="middle" font-size="11" fill="#5b6778">插件实现</text>
+
+  <rect x="20" y="474" width="920" height="36" rx="8" fill="#f1f4f8" stroke="#cbd5e1"/>
+  <text x="480" y="497" text-anchor="middle" font-size="12" fill="#5b6778">零注入 Windows API 底座：UIA COM · WinEventHook(OUTOFCONTEXT) · WH_KEYBOARD_LL · RegisterHotKey · GDI/GDI+ · CreateFileMapping · 可选 Windows.Media.Ocr</text>
+</svg>
+</div>
+
+<h2>3. 核心接口契约（C++17）</h2>
+<div class="grid">
+  <div class="card">
+    <h3>输入法适配：ICandidateProvider</h3>
+    <pre><code>struct CandidateSnapshot {
+  uint64_t revision = 0;
+  std::wstring ime_id;
+  std::wstring composition;
+  std::vector&lt;std::wstring&gt; candidates;
+  int selected_index = -1;
+};
+
+class ICandidateProvider {
+  virtual ~ICandidateProvider() = default;
+  virtual std::wstring id() const = 0;
+  virtual bool init(const ProviderContext&amp;) = 0;
+  virtual void start() = 0;
+  virtual void stop() = 0;
+  // 硬契约：非阻塞，只返回最新快照
+  virtual CandidateSnapshot poll() const noexcept = 0;
+};</code></pre>
+  </div>
+  <div class="card">
+    <h3>翻译后端：IDictionaryBackend</h3>
+    <pre><code>enum class Direction { ZhToEn, EnToZh };
+struct GlossEntry { std::wstring text; double score;
+                    std::wstring source; };
+
+class IDictionaryBackend {
+  virtual ~IDictionaryBackend() = default;
+  virtual std::wstring id() const = 0;
+  // 同步后端 &lt;10ms；异步后端由宿主调度并带 revision
+  virtual std::vector&lt;GlossEntry&gt;
+      lookup(const std::wstring&amp; q, Direction d,
+             size_t limit) = 0;
+};
+// ExternalBackend 可注入 HTTP / LLM 查询回调</code></pre>
+  </div>
+</div>
+
+<h2>4. 翻译能力分层</h2>
+<div class="card">
+<table>
+  <tr><th>层级</th><th>手段</th><th>延迟</th><th>默认</th><th>说明</th></tr>
+  <tr><td class="k-blue">L0</td><td>本地精确词典</td><td>&lt; 2 ms</td><td>开启</td><td>CC-CEDICT 中→英、ECDICT 英→中，纯本地哈希查表</td></tr>
+  <tr><td class="k-blue">L1</td><td>本地增强</td><td>&lt; 10 ms</td><td>开启</td><td>词形还原（shipping→ship）、规范英文词表前缀索引与词频排序、用户词库</td></tr>
+  <tr><td class="k-teal">L2</td><td>外部 HTTP 翻译</td><td>200–800 ms</td><td>关闭</td><td>仅未命中词条，350 ms 防抖 + 缓存 + revision 校验 + 数据最小化</td></tr>
+  <tr><td class="k-teal">L3</td><td>外部 AI 大模型</td><td>0.5–3 s</td><td>关闭</td><td>用户主动触发，本地小模型优先；不进实时主路径</td></tr>
+</table>
+<p class="legend">所有外部翻译均通过 IDictionaryBackend 接入；主程序只按接口取结果，不绑定任何具体 API 或模型。</p>
+</div>
+
+<h2>5. 当前实现范围与 TODO</h2>
+<div class="card">
+<p><span class="k-blue">已完成</span>：设计文档、目录与必要事项清单、C++17 核心状态机 / 本地词典 / 翻译调度与外部后端接口 / 输入法适配接口、零第三方单元测试。</p>
+<p><span class="k-amber">TODO (P2)</span>：OCR 兜底（仅当 UIA 等拿不到输入法内容时启用）、Win32 应用层（热键/托盘/UIA/面板）、高 DPI、UIPI、在线后端示例。</p>
+<p><span class="k-teal">TODO (P3)</span>：进程外插件协议与 manifest、第三方输入法插件、外部大模型后端示例、跟随模式 / TTS / 用户词库。</p>
+</div>
+
+<footer>词镜 · documents/架构文档.html ｜ 配套文档：设计文档.md、目录介绍.md、../TODO.md ｜ 约束：零注入 · C++17 · 零第三方库主路径</footer>
+</div>
+</body>
+</html>
