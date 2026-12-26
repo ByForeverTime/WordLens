@@ -11,6 +11,10 @@ void test_log();
 void test_settings_and_wordbook_template();
 
 int main() {
+#ifdef __APPLE__
+    void test_mac_ime();
+    test_mac_ime();
+#endif
     test_state_machine();
     test_dictionary();
     test_translator();
