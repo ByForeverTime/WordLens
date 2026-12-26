@@ -20,6 +20,12 @@
 
 namespace {
 
+#ifdef WORDLENS_PROBE_DEBUG
+bool g_debug = true;
+#else
+bool g_debug = false;
+#endif
+
 template <typename T>
 class ComPtr {
 public:
@@ -343,7 +349,9 @@ private:
         double last_dbg = 0.0;
         double last_dump = 0.0;
         while (running_.load()) {
-            const bool active = keyActive(0.8);
+            // 按键后 3 秒内持续尝试读取，覆盖候选窗出现/重建的时序；
+            // 一旦读到候选，had_items 会持续跟踪直到候选窗真正关闭。
+            const bool active = keyActive(3.0);
             if (active || had_items) {
                 const auto t0 = std::chrono::steady_clock::now();
                 std::vector<std::wstring> items;
@@ -372,16 +380,18 @@ private:
                     s.candidates = std::move(items);
                     latest_ = std::move(s);
                 } else {
-                    const double t = nowSeconds();
-                    if (t - last_dbg > 2.0) {
-                        last_dbg = t;
-                        std::cout << "[dbg] key received, but UIA candidate panel not found/empty; "
-                                  << "check: Microsoft Pinyin active, typing in a non-admin window\n";
-                    }
-                    if (t - last_dump > 4.0) {
-                        last_dump = t;
-                        printForegroundInfo();
-                        dumpImeTree(uia.get());
+                    if (g_debug) {
+                        const double t = nowSeconds();
+                        if (t - last_dbg > 2.0) {
+                            last_dbg = t;
+                            std::cout << "[dbg] key received, but UIA candidate panel not found/empty; "
+                                      << "check: Microsoft Pinyin active, typing in a non-admin window\n";
+                        }
+                        if (t - last_dump > 4.0) {
+                            last_dump = t;
+                            printForegroundInfo();
+                            dumpImeTree(uia.get());
+                        }
                     }
                     if (had_items) {
                         had_items = false;
@@ -393,11 +403,13 @@ private:
                 std::this_thread::sleep_for(std::chrono::milliseconds(active ? 120 : 500));
             } else {
                 if (typedStale(1.5)) clearTyped();
-                const double t = nowSeconds();
-                if (t - last_dbg > 2.0) {
-                    last_dbg = t;
-                    std::cout << "[dbg] no key activity (WH_KEYBOARD_LL); "
-                              << "type in another window, or run as admin for elevated apps\n";
+                if (g_debug) {
+                    const double t = nowSeconds();
+                    if (t - last_dbg > 2.0) {
+                        last_dbg = t;
+                        std::cout << "[dbg] no key activity (WH_KEYBOARD_LL); "
+                                  << "type in another window, or run as admin for elevated apps\n";
+                    }
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
             }
@@ -431,8 +443,11 @@ std::wstring tryLoadDict(wordlens::LocalDictionary& dict, const std::wstring& di
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--debug") g_debug = true;
+    }
     std::cout << "=== WordLens · 输入法候选链路验证工具 (ime_probe) ===\n";
     std::cout << "可用输入法适配器（通过 ICandidateProvider 接口接入）：\n";
     std::cout << "  [1] 微软拼音（Windows 自带，UIA 零注入，默认）\n";
@@ -453,6 +468,9 @@ int main() {
     std::cout << "[ime_probe] " << wideToUtf8(dict_status)
               << "；已安装 WH_KEYBOARD_LL，并在后台线程通过 UIA 读取候选。\n";
     std::cout << "[ime_probe] 请在任意输入框用微软拼音打字，Ctrl+C 退出。\n";
+    if (g_debug) {
+        std::cout << "[ime_probe] debug output enabled (--debug / WORDLENS_PROBE_DEBUG)\n";
+    }
 
     startKeyboardTracker();
     MsPinyinUiaProvider provider;

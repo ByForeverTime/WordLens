@@ -64,6 +64,8 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 
 菜单回车选 `[1] 微软拼音（Windows 自带，UIA 零注入）`，然后在任意输入框用微软拼音打字，控制台实时打印拼音、候选词与 UIA 读取耗时；Ctrl+C 退出。`ime_probe` 实现了 `ICandidateProvider`，可同时验证插件契约。
 
+调试/UIA 树 dump 输出默认关闭；需要排查时运行 `.\build\ime_probe.exe --debug`，或在 CMake 配置时加 `-DWORDLENS_PROBE_DEBUG=ON` 使其默认开启。
+
 ### 2. 运行单元测试
 
 ```bat
