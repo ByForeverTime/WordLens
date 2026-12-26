@@ -122,12 +122,20 @@ void inspectWindows(int pid, NSArray<NSValue*>* rects, bool tree, NSMutableStrin
                           (unsigned long)windows.count, err];
     } else {
         Scan scan{160, 0, tree};
+        NSUInteger visited = 0;
         for (id obj in windows) {
             AXUIElementRef win = (__bridge AXUIElementRef)obj;
-            if (visible(win, rects)) walk(win, 0, scan, out);
+            if (visible(win, rects)) {
+                ++visited;
+                walk(win, 0, scan, out);
+            }
             if (scan.timedOut || scan.remaining <= 0) break;
         }
-        if (!scan.texts) [out appendString:@"  AX 未读到文本，试试 --tree\n"];
+        if (tree)
+            [out appendFormat:@"  [AX] pid=%d roots=%lu visited=%lu nodes=%d texts=%d\n", pid,
+                              (unsigned long)windows.count, (unsigned long)visited, 160 - scan.remaining, scan.texts];
+        if (!visited) [out appendString:@"  AX 根节点与可见窗口坐标不相交\n"];
+        else if (!scan.texts) [out appendString:@"  AX 已遍历，未取得文本属性\n"];
         if (scan.timedOut || scan.remaining <= 0) [out appendString:@"  AX 扫描已截断\n"];
     }
     CFRelease(app);
@@ -136,6 +144,20 @@ void inspectWindows(int pid, NSArray<NSValue*>* rects, bool tree, NSMutableStrin
 bool matches(NSString* bundle, NSString* source) {
     return source.length &&
            ([bundle isEqualToString:source] || [bundle hasPrefix:[source stringByAppendingString:@"."]]);
+}
+
+// 系统简体输入法的扩展、容器和光标界面服务不共享同一个包名前缀。
+// 只在 SCIM 输入源下尝试这些宿主，不对其他输入源放宽 AX 扫描范围。
+bool isSCIM(NSString* bundle, NSString* sourceID) {
+    return matches(bundle, @"com.apple.inputmethod.SCIM") || matches(sourceID, @"com.apple.inputmethod.SCIM") ||
+           [bundle isEqualToString:@"com.apple.SCIM-Container"];
+}
+
+bool isSCIMHost(NSString* bid, NSString* owner) {
+    if (!bid.length)
+        return [owner isEqualToString:@"CursorUIViewService"] || [owner isEqualToString:@"SCIM_Extension"];
+    return [bid isEqualToString:@"com.apple.TextInputUI.xpc.CursorUIViewService"] ||
+           [bid isEqualToString:@"com.apple.SCIM-Container"] || [bid isEqualToString:@"com.apple.inputmethod.SCIM"];
 }
 
 int run(Options opt) {
@@ -157,10 +179,12 @@ int run(Options opt) {
             TISInputSourceRef src = TISCopyCurrentKeyboardInputSource();
             NSString* bundle = sourceProperty(src, kTISPropertyBundleID);
             NSString* sourceID = sourceProperty(src, kTISPropertyInputSourceID);
+            bool scim = isSCIM(bundle, sourceID);
             NSMutableString* out = [NSMutableString
                 stringWithFormat:@"[IME] %@ id=%@ bundle=%@\n", sourceProperty(src, kTISPropertyLocalizedName),
                                  sourceID, bundle];
             if (src) CFRelease(src);
+            if (scim && opt.tree && !opt.pid) [out appendString:@"[SCIM] 同时匹配扩展、容器和 CursorUIViewService\n"];
             NSArray* list = CFBridgingRelease(CGWindowListCopyWindowInfo(
                 kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
             if (!list) {
@@ -182,7 +206,7 @@ int run(Options opt) {
                 NSString* bid =
                     [NSRunningApplication runningApplicationWithProcessIdentifier:pid.intValue].bundleIdentifier;
                 if (!opt.discover && !opt.pid && !matches(bid, bundle) &&
-                    !(sourceID.length && [bid isEqualToString:sourceID]))
+                    !(sourceID.length && [bid isEqualToString:sourceID]) && !(scim && isSCIMHost(bid, owner)))
                     continue;
                 NSString* line = [NSString stringWithFormat:@"pid=%@ %@ (%@) window=%@ rect=%.0f,%.0f %.0fx%.0f",
                                                             pid, owner, bid ?: @"-", wid, r.origin.x, r.origin.y,
@@ -203,8 +227,10 @@ int run(Options opt) {
             } else {
                 if (!targets.count)
                     [out appendString:@"[等待] 未匹配到可见窗口；若候选已出现，请用 --discover 查找独立进程。\n"];
-                for (NSNumber* pid in targets)
+                for (NSNumber* pid in targets) {
+                    if (opt.tree) [out appendFormat:@"[AX] pid=%@\n", pid];
                     inspectWindows(pid.intValue, targets[pid], opt.tree, out);
+                }
             }
             if (![last isEqualToString:out]) {
                 auto ms =
@@ -254,12 +280,17 @@ int main(int argc, char** argv) {
         }
         if (opt.test) {
             int n;
+            if (!isSCIM(@"", @"com.apple.inputmethod.SCIM.ITABC") || !isSCIM(@"com.apple.SCIM-Container", @"") ||
+                isSCIM(@"ime.demo", @"ime.demo.pinyin") || isSCIM(@"com.apple.inputmethod.SCIM2", @"") ||
+                !isSCIMHost(@"com.apple.TextInputUI.xpc.CursorUIViewService", @"") ||
+                !isSCIMHost(nil, @"CursorUIViewService") || isSCIMHost(@"ime.other", @"CursorUIViewService"))
+                return 4;
             if (!matches(@"ime.demo", @"ime.demo") || !matches(@"ime.demo.panel", @"ime.demo") ||
                 matches(@"ime.demo2", @"ime.demo") || matches(@"app", @"") ||
                 ![clean(@"视频\n食品") isEqualToString:@"视频 食品"] || number("12a", n) || !number("123", n) ||
                 n != 123)
                 return 4;
-            puts("PASS: bundle matching, text sanitization, numeric arguments");
+            puts("PASS: SCIM hosts, bundle matching, text sanitization, numeric arguments");
             return 0;
         }
         return run(opt);
