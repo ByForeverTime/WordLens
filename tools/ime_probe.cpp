@@ -236,27 +236,10 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
     ComPtr<IUIAutomationElement> root;
     if (FAILED(uia->GetRootElement(root.put())) || !root) return false;
 
-    // 优先在「Windows 输入体验 / Windows Input Experience」宿主子树内找
+    // 与 dump 一致：从 root 无条件递归查找候选容器，避免依赖宿主所在层级
+    // （实测「Windows 输入体验」可能位于 root 的孙节点而非直接子节点）
     IUIAutomationElement* panel_raw = nullptr;
-    ComPtr<IUIAutomationElementArray> top;
-    if (getChildren(uia, root.get(), top.put()) && top) {
-        int len = 0;
-        top->get_Length(&len);
-        for (int i = 0; i < len && !panel_raw; ++i) {
-            ComPtr<IUIAutomationElement> w;
-            if (FAILED(top->GetElement(i, w.put())) || !w) continue;
-            BSTR name = nullptr;
-            w->get_CurrentName(&name);
-            const std::wstring n = bstrToWide(name);
-            if (name) SysFreeString(name);
-            if (isHostName(n)) {
-                findPanelRaw(uia, w.get(), 0, &panel_raw);
-            }
-        }
-    }
-    if (!panel_raw) {
-        findPanelRaw(uia, root.get(), 0, &panel_raw);
-    }
+    findPanelRaw(uia, root.get(), 0, &panel_raw);
     if (!panel_raw) return false;
     ComPtr<IUIAutomationElement> panel(panel_raw);
     collectListItems(uia, panel.get(), 0, out);
@@ -360,15 +343,20 @@ private:
         double last_dbg = 0.0;
         double last_dump = 0.0;
         while (running_.load()) {
-            const bool active = keyActive(2.0);
+            const bool active = keyActive(0.8);
             if (active || had_items) {
                 const auto t0 = std::chrono::steady_clock::now();
                 std::vector<std::wstring> items;
                 bool ok = false;
-                try {
-                    ok = readMspyCandidates(uia.get(), items);
-                } catch (...) {
-                    ok = false;
+                for (int attempt = 0; attempt < 3 && (!ok || items.empty()); ++attempt) {
+                    if (attempt > 0) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+                    }
+                    try {
+                        ok = readMspyCandidates(uia.get(), items);
+                    } catch (...) {
+                        ok = false;
+                    }
                 }
                 const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now() - t0).count();
