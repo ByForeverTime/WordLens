@@ -5,6 +5,11 @@
 #include <cstdio>
 #include <cwchar>
 #include <algorithm>
+#ifndef _MSC_VER
+#include <codecvt>
+#include <locale>
+#include <fstream>
+#endif
 
 namespace wordlens::base {
 
@@ -48,23 +53,29 @@ void Logger::log(LogLevel level, const std::wstring& line) {
     std::lock_guard<std::mutex> lk(mu_);
     if (!enabled_ || static_cast<int>(level) > static_cast<int>(level_)) return;
     const auto path = path_.empty() ? (std::filesystem::current_path() / "panel.log") : path_;
-    FILE* f = nullptr;
 #ifdef _MSC_VER
+    FILE* f = nullptr;
     if (_wfopen_s(&f, path.c_str(), L"a, ccs=UTF-8") != 0 || !f) return;
-#else
-    f = std::wfopen(path.c_str(), L"a");
-    if (!f) return;
 #endif
     static const wchar_t* kTags[] = {L"ERROR", L"WARN ", L"INFO ", L"DEBUG"};
     const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch()).count();
     const int idx = static_cast<int>(level) >= 0 && static_cast<int>(level) <= 3
                   ? static_cast<int>(level) : 2;
+#ifdef _MSC_VER
     std::fwprintf(f, L"[%lld] [%s] %s\n", ms, kTags[idx], line.c_str());
     std::fclose(f);
+#else
+    std::ofstream f(path, std::ios::app);
+    if (!f) return;
+    std::wstring_convert<std::codecvt_utf8<wchar_t>> utf8("?");
+    f << '[' << ms << "] [" << utf8.to_bytes(kTags[idx]) << "] " << utf8.to_bytes(line) << '\n';
+    f.close();
+#endif
     std::error_code ec;
     if (std::filesystem::file_size(path, ec) > max_bytes_) {
-        std::filesystem::rename(path, path.wstring() + L".old", ec);
+        auto backup = path;
+        std::filesystem::rename(path, backup += ".old", ec);
     }
 }
 
