@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WordLens · macOS 端运行流程图</title>
+<style>
+:root{color-scheme:light dark;--ink:#173244;--paper:#f6f8fa;--line:#afc3cc;--accent:#006761;--surface:#fff}
+@media(prefers-color-scheme:dark){:root{--ink:#e1ebf1;--paper:#171c22;--line:#50616d;--accent:#84dfcd;--surface:#222b32}}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.7 system-ui,sans-serif}
+main{max-width:920px;margin:auto;padding:32px 5%}a,strong,h2{color:var(--accent)}nav{display:flex;gap:24px;flex-wrap:wrap}
+h1{font-size:clamp(23px,4vw,34px)}h2{font-size:18px;margin:0}p{margin:6px 0}code{overflow-wrap:anywhere}
+section{background:var(--surface);padding:18px 22px;border:1px solid var(--line);border-radius:8px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:18px}.arrow{text-align:center;font-size:22px;color:var(--accent)}
+@media(max-width:640px){.split{grid-template-columns:1fr}main{padding:18px 4%}}
+</style>
+</head>
+<body><main>
+<nav><a href="架构文档.html">系统架构</a><a href="Win端流程图.html">Windows 流程</a><a href="使用与发布指南.md">使用与排障</a></nav>
+<h1>WordLens · macOS 运行流程</h1>
+<section><h2>01　启动与模式选择</h2>
+<p>AppKit 创建菜单栏图标和非激活面板。AppRuntime 读取用户单词本，后台加载应用包中的两份词典并建立前缀索引。</p>
+<p>F11 停用或启用，F12 在两条路径中二选一。缺少辅助功能权限时，从菜单栏给应用本身授权。</p></section>
+<div class="arrow">↓</div>
+<div class="split">
+<section><h2>02 A　搜狗候选翻译</h2>
+<p>主队列用 TIS 判断输入源 → 后台串行队列匹配搜狗窗口 → AX 读取容器和子节点 → 解析编号与候选顺序。</p>
+<p>切换输入源或前台应用后丢弃旧任务。苹果拼音和未知输入源返回空快照，不猜测候选。</p>
+<p><strong>短暂读空：</strong>搜狗窗口宿主仍在，且距上次成功不足 750 ms 时，保留原快照。共享层只统计新的空快照，默认连续 3 次才清屏。</p></section>
+<section><h2>02 B　英文前缀补全</h2>
+<p>启用模式二 → NSEvent 只读监听其他应用的输入 → 累积英文字母 → 查询本地前缀索引。</p>
+<p>退格缩短前缀，切换应用或单击鼠标左键清空。系统安全输入期间暂停监听。此路径无需搜狗候选窗口。</p>
+<p><strong>示例：</strong>输入 <code>spin</code>，查看匹配单词及中文释义。</p></section>
+</div>
+<div class="arrow">↓</div>
+<section><h2>03　共享翻译与原生绘制</h2>
+<p><code>AppRuntime::tick()</code> → <code>Translator</code> → <code>DisplayRow</code> → <code>NSPanel</code>。用户单词本优先，重复内容不反复绘制。保存设置后立即刷新可见面板的快捷键。</p>
+<p>点击行复制释义。顶栏 × 只隐藏；从菜单栏恢复显示、停用或退出。</p></section>
+</main></body></html>

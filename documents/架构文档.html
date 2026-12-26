@@ -51,7 +51,9 @@
 <div class="wrap">
 <header>
   <h1>WordLens · 系统架构</h1>
-  <p class="lead">Windows 零注入、离线优先的双模式输入辅助工具 —— 模式一读输入法候选翻译，模式二做英文前缀补全。</p>
+  <p class="lead">Windows 与 macOS 共享 C++17 状态机、词典、翻译和应用调度。平台层负责输入源、热键和窗口。</p>
+  <p><a href="Win端流程图.html">Windows 运行流程</a> · <a href="Mac端流程图.html">macOS 运行流程</a></p>
+  <p class="lead">下文的 UIA、键盘钩子和托盘对应 Windows。macOS 通过 TIS 选择输入源，搜狗 AX 读取器提供候选快照，NSEvent 提供英文前缀，AppKit 通过 NSPanel 和 NSStatusItem 展示结果与菜单。</p>
   <div class="tags">
     <span class="tag">零注入</span>
     <span class="tag">C++17 · 零第三方库主路径</span>

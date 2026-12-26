@@ -116,7 +116,7 @@
 
 ---
 
-## 6. 跨平台预留架构（本轮只实现 Win，macOS 后续接入）
+## 6. 跨平台实现与差异
 
 核心原则：**业务逻辑、状态机、词典、翻译、UI 数据结构 100% 可移植；只有窗口、托盘、热键、输入监听、剪贴板、深浅色检测属于平台层**。
 
@@ -128,29 +128,30 @@ src/app/        # 可移植应用编排：配置模型、主题枚举、80ms 唯
 src/platform/
   ├─ platform.hpp    # 跨平台抽象接口（KeyCode / ThemePreference / IOverlayView / IPlatformServices）
   ├─ win/            # 本轮实现：Win32 分层窗口、托盘、RegisterHotKey、WH_KEYBOARD_LL、UIA、剪贴板、主题
-  └─ mac/            # 预留目录（后续实现 Cocoa / Carbon / CGEventTap，不改 core 与 app）
+  └─ mac/            # AppKit 非激活面板、菜单栏、Carbon 热键、NSEvent、搜狗 AX 读取器
 ```
 
 `src/platform/platform.hpp` 定义：
 
-| 接口 | 职责 | Win 实现 | macOS 后续实现 |
+| 接口 | 职责 | Win 实现 | macOS 实现 |
 |---|---|---|---|
-| `IOverlayView` | `show/hide/render(DisplayRow[], composition, mode, UiSettings)` + 回调（点击行复制、顶栏 ×、拖动、设置） | `WS_EX_LAYERED` + `UpdateLayeredWindow` + `WM_LBUTTONDOWN` 命中测试 | `NSWindow` (borderless, nonactivating) + `NSView` 绘制 |
+| `IOverlayView` | 显示、隐藏、渲染、复制、拖动、设置 | `WS_EX_LAYERED` + `UpdateLayeredWindow` | 无边框非激活 `NSPanel` + `NSView` 绘制 |
 | `IPlatformServices::registerHotkey` | 全局热键（平台无关 `KeyCode`） | `RegisterHotKey`（F11/F12 + 自定义） | Carbon `RegisterEventHotKey` |
 | `IPlatformServices::initTray` | 托盘图标与右键菜单（显示/隐藏、切模式、设置、退出） | `Shell_NotifyIcon` + `WM_RBUTTONUP` 菜单 | `NSStatusItem` + `NSMenu` |
 | `IPlatformServices::setClipboard` | 点击行复制释义 | `OpenClipboard` / `CF_UNICODETEXT` | `NSPasteboard` |
 | `IPlatformServices::isSystemDark` | 跟随系统深浅色 | 注册表 `AppsUseLightTheme` | `NSAppearance` |
-| `IPlatformServices::startInputMonitor` | 键盘字母流 + 极轻哨兵 | `WH_KEYBOARD_LL` + `WINEVENT_OUTOFCONTEXT` | `CGEventTap` + 辅助功能 API |
-| `ICandidateProvider` | 候选快照（已有，位于 `src/core/ime_adapter.hpp`） | `MsPinyinUiaProvider`（手写 COM UIA，零注入） | macOS 内置拼音的候选读取适配器 |
+| `IPlatformServices::startInputMonitor` | 英文字母流 | `WH_KEYBOARD_LL` + `WINEVENT_OUTOFCONTEXT` | `NSEvent` 全局监听，安全输入时暂停 |
+| `ICandidateProvider` | 候选快照 | `MsPinyinUiaProvider`（COM UIA） | `MacProvider` 路由到搜狗 AX；苹果拼音暂返回空快照 |
 
 ### 6.2 平台无关的配置模型（`UiSettings`）
 
 `ThemePreference{ Light, Dark, FollowSystem }`（默认 `FollowSystem`）、`LayoutMode{ SingleLine, DoubleLine }`、`font_size`、`en_ratio`、`show_numbers`、`transparent`、`hotkey_toggle`、`hotkey_mode`、`initial_mode`；序列化为 `%LOCALAPPDATA%\WordLens\settings.json`（macOS 映射到 `~/Library/Application Support/WordLens/`），由 `src/app/` 统一管理。
 
-### 6.3 本轮已确认的设计决策
+### 6.3 面板交互与 macOS 规格
 
 1. 主题 3 选（浅色 / 暗色 / 跟随系统），**默认跟随系统**；
-2. 顶栏保留 `×`，但仅隐藏面板，**彻底退出只在托盘右键菜单**；
+2. 顶栏 `×` 仅隐藏面板；退出用 Windows 托盘右键菜单或 Mac 菜单栏的「退出词镜」；
 3. 支持点击候选行复制释义（含短暂高亮反馈）；
-4. 面板宽 440 px、最多 7 行、单行 34 px / 双行 54 px；
-5. 本轮只实现 Windows 版本，macOS 通过 `src/platform/mac/` 与 `platform.hpp` 预留，不改核心层。
+4. Mac 按点布局：默认宽 440、最多 7 行，可设 320–700 点和 3–10 行。顶栏 30、底栏 24、单行 34、双行 54。拖动记住左上角，行数变化向下展开并限制在屏幕可用区域。
+5. Mac 底栏用 `⌃`、`⌥`、`⇧` 表示 Control、Option、Shift。保存后立即刷新可见面板，不清空候选，也不强制显示已隐藏的窗口。快捷键冲突时尝试恢复旧绑定。
+6. Mac 设置分为「常规与快捷键」「日志与词库」「高级」。采样参数对应 AX 而非 Windows UIA；启动模式下次启动生效。Windows 登录自启与钩子兜底不适用于当前 Mac 版。
