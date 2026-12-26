@@ -70,7 +70,13 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 
 代码以 MIT 授权（见 `LICENSE`），词典数据授权独立（见 `dict/NOTICE.md` 的 CC BY-SA 4.0 与 `dict/ECDICT-NOTICE.md` 的 MIT）。
 
-本地一键打包（需 VS/MSVC + CMake）：
+本地一键打包（需 VS/MSVC + CMake），**双击 `package.bat` 或命令行执行**：
+
+```bat
+.\package.bat
+```
+
+它是 `tools\package_release.ps1` 的薄封装，省去 `-ExecutionPolicy Bypass`；参数会原样透传（如 `.\package.bat -SkipFetch`），设置 `BUILD_NO_PAUSE=1` 可跳过结束时的暂停。等价的 PowerShell 调用：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\tools\package_release.ps1

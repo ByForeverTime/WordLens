@@ -60,6 +60,7 @@
 ## 四、仓库文件约定
 
 - `README.md`：项目简介、功能、下载便携版、开源发布、快速开始与扩展入口
+- `package.bat`：一键打包便携版入口（薄封装 `tools/package_release.ps1`）
 - `LICENSE`：程序代码 MIT 授权（词典数据授权独立，见 `dict/NOTICE.md` 与 `dict/ECDICT-NOTICE.md`）
 - `.github/workflows/release.yml`：tag 触发自动构建、测试、打包并上传 Release
 - `packaging/README-START.txt`：便携版随包中文快速上手模板
@@ -69,6 +70,6 @@
 - `documents/Win端流程图.html`：Windows 端端到端运行流程图
 - `src/core/`：可移植的 C++17 核心逻辑（不依赖 Win32，必须配单元测试）
 - `src/app/`：Win32 应用层与系统适配（热键/托盘/UIA/渲染）
-- `tools/`：独立验证/运维工具（`ime_probe.cpp` 控制台候选链路探针、`ui_smoke.ps1` 热键与面板冒烟、`settings_smoke.ps1` 设置窗口冒烟）
+- `tools/`：独立验证/运维工具（`ime_probe.cpp` 控制台候选链路探针、`fetch_dict.ps1` 词典下载、`package_release.ps1` 打包实现、`ui_smoke.ps1` 热键与面板冒烟、`settings_smoke.ps1` 设置窗口冒烟）
 - `tests/`：零第三方框架的单元测试，`ctest` 运行
 - `TODO.md`：**本文件**，每次重大改动前后对照更新
