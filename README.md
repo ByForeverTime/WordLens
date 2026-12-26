@@ -26,13 +26,12 @@ Windows 上**零注入、离线优先**的双模式输入辅助工具：打字�
 
 ### macOS 开发版
 
-准备 `dict/cedict.txt` 与 `dict/ecdict.csv` 后执行：
+安装 Xcode 命令行工具和 CMake 后执行。首次构建会自动下载缺失的词典，已有词典可用 `--offline` 禁用下载。
 
 ```sh
-cmake -S . -B build-mac -DCMAKE_BUILD_TYPE=Release
-cmake --build build-mac -j 4
-ctest --test-dir build-mac --output-on-failure
+./build_mac.sh               # Release 编译、单元测试和探针自测
 open build-mac/WordLens.app
+./package_mac.sh             # 独立构建并生成 dist/WordLens-macOS-<架构>.zip
 ```
 
 在菜单栏「词镜 → 辅助功能授权」给应用本身授权（终端的权限不等同于应用权限）。切换搜狗拼音，输入 `shipin`，核对候选顺序、翻页和取消。菜单栏也能切换模式、显示隐藏的面板、调整设置或退出。数据保存在 `~/Library/Application Support/WordLens/`。英文前缀模式仅在启用时监听输入，系统安全输入期间暂停。
@@ -55,6 +54,7 @@ open build-mac/WordLens.app
 ```bat
 .\build_win.bat                  :: 构建并运行单元测试（结束后按任意键关闭）
 .\build\WordLens.exe         :: 运行正式应用
+.\package_win.bat            :: 编译、测试并生成 Windows 便携包
 ```
 
 需要 Windows 10/11 x64、Visual Studio 2022/2026（含「使用 C++ 的桌面开发」与 Windows SDK 10）+ CMake，无需第三方库；将词典放入 `dict/` 即可离线使用。
