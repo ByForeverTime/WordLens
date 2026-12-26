@@ -6,8 +6,17 @@
 #import <Carbon/Carbon.h>
 
 #include <atomic>
+#include <algorithm>
+#include <chrono>
+#include "log/log.hpp"
 
 namespace wordlens::platform::mac {
+static int activeInterval = 120, idleInterval = 300;
+
+void configureSampling(int activeMs, int idleMs) {
+    activeInterval = std::clamp(activeMs, 30, 1000);
+    idleInterval = std::clamp(idleMs, activeInterval, 3000);
+}
 
 // TIS 在主线程采样；AX 查询只在后台串行队列中执行。
 ime::Source currentSource() {
@@ -24,6 +33,10 @@ ime::Source currentSource() {
 
 namespace {
 struct Session {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point next{}, lastGood{}, lastReport{};
+    uint64_t generation = 0;
+    pid_t front = 0;
     std::shared_ptr<const CandidateSnapshot> latest;
     uint64_t revision = 0;
     bool busy = false;
@@ -38,7 +51,11 @@ struct Session {
 // 所有调度状态均归主队列；关闭/重启只切换会话，旧任务不会覆盖新快照。
 void sample(const std::shared_ptr<Session>& session, dispatch_queue_t queue) {
     auto source = currentSource();
-    if (source != session->source) {
+    pid_t front = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    if (source != session->source || front != session->front) {
+        session->front = front;
+        ++session->generation;
+        session->next = session->lastGood = {};
         session->source = source;
         session->publish({});
     }
@@ -46,7 +63,8 @@ void sample(const std::shared_ptr<Session>& session, dispatch_queue_t queue) {
         session->publish(source == ime::Source::ApplePinyin ? readApplePinyin() : CandidateSnapshot{});
         return;
     }
-    if (session->busy) return;
+    if (session->busy || Session::Clock::now() < session->next) return;
+    auto generation = session->generation;
     session->busy = true;
     auto state = session;
     dispatch_async(queue, ^{
@@ -54,8 +72,23 @@ void sample(const std::shared_ptr<Session>& session, dispatch_queue_t queue) {
             auto result = readSogou();
             dispatch_async(dispatch_get_main_queue(), ^{
                 state->busy = false;
-                if (state->source == ime::Source::Sogou && currentSource() == ime::Source::Sogou)
-                    state->publish(result);
+                if (generation != state->generation || currentSource() != ime::Source::Sogou ||
+                    front != NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier) return;
+                auto now = Session::Clock::now();
+                auto age = std::chrono::duration_cast<std::chrono::milliseconds>(now - state->lastGood).count();
+                bool found = !result.snapshot.candidates.empty();
+                if (found) state->lastGood = now;
+                bool active = found || result.hosts || age < 1000;
+                state->next = now + std::chrono::milliseconds(active ? activeInterval : idleInterval);
+                if (now - state->lastReport > std::chrono::seconds(1)) {
+                    state->lastReport = now;
+                    WL_LOG_INFO(L"[sogou] hosts=%zu windows=%zu nodes=%zu candidates=%zu truncated=%d",
+                                result.hosts, result.windows, result.nodes, result.snapshot.candidates.size(),
+                                int(result.truncated));
+                }
+                // AX 树在候选窗重建时可能暂时为空。保留原 revision，避免重复计算空帧。
+                if (!found && result.hosts && age < 750) return;
+                state->publish(result.snapshot);
             });
         }
     });
@@ -72,7 +105,7 @@ public:
         std::atomic_store(&session_, state);
         auto queue = queue_;
         timer_ = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
-        dispatch_source_set_timer(timer_, DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC, 10 * NSEC_PER_MSEC);
+        dispatch_source_set_timer(timer_, DISPATCH_TIME_NOW, 30 * NSEC_PER_MSEC, 5 * NSEC_PER_MSEC);
         dispatch_source_set_event_handler(timer_, ^{ sample(state, queue); });
         dispatch_resume(timer_);
     }
