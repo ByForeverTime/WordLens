@@ -28,6 +28,8 @@
 ## 三、待办事项（TODO）
 
 ### P0 / P1（当前阶段）
+> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`）+ `build.bat` + 76 项单元测试（`tests/`，MSVC 19.51 实测通过）。
+
 - [ ] Win32 应用层：`RegisterHotKey`（F11/F12 + 自定义/冲突提示）、托盘图标、单实例互斥量、固定分层面板（GDI/GDI+ + `UpdateLayeredWindow`）。
 - [ ] 全局触发层：独立线程 `WH_KEYBOARD_LL`（只累积字母、不吞键）与 `WINEVENT_OUTOFCONTEXT` 极轻哨兵（关闭态仅判断是否有候选窗）。
 - [ ] 模式一内置适配器：`MsPinyinProvider`，后台 STA 线程 UIA 限深/AutomationId 双策略读取微软拼音候选；F11 开启时立即补读一次。
