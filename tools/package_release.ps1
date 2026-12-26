@@ -35,9 +35,13 @@ if (-not $mutex.WaitOne(0)) {
 
 try {
     $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-    # ASCII path outside %TEMP%: avoids MSVC LNK1201 (non-ASCII PDB path)
-    # and MSBuild MSB8029 (intermediate output inside temp directory).
-    if (-not $BuildDir) { $BuildDir = Join-Path $env:LOCALAPPDATA "WordLensBuild\release" }
+    # Unique ASCII path outside %TEMP%: avoids MSVC LNK1201 (non-ASCII PDB path),
+    # MSBuild MSB8029 (intermediate output in temp), and cl.exe exit code 5 from
+    # locked/stale files when deleting a previous build directory.
+    if (-not $BuildDir) {
+        $stamp = (Get-Date -Format "yyyyMMdd_HHmmss") + "_" + $PID
+        $BuildDir = Join-Path $env:LOCALAPPDATA ("WordLensBuild\release_" + $stamp)
+    }
     if (-not $OutputDir) { $OutputDir = Join-Path $root "dist" }
 
     if (-not $SkipFetch) {
@@ -46,10 +50,8 @@ try {
     }
 
     if (-not $SkipBuild) {
-        # Release packages must be reproducible: clean stale obj/lib from previous builds.
-        if (-not $Incremental -and (Test-Path $BuildDir)) {
-            Remove-Item -Recurse -Force $BuildDir
-        }
+        # Default runs use a fresh unique directory, so no stale obj/lib can be reused.
+        # No recursive delete: deleting a locked build dir caused cl.exe exit code 5.
         # Prefer the x64 cl.exe directory so x86 nmake.exe never leaks into PATH.
         $cl = Get-Command cl.exe -ErrorAction SilentlyContinue
         if ($cl) { $env:PATH = (Split-Path $cl.Source) + ";" + $env:PATH }
@@ -77,26 +79,25 @@ try {
     if (-not $exe) { throw "WordLens.exe not found in $BuildDir; build $Config first" }
 
     $stage = Join-Path $OutputDir "WordLens-Windows-x64"
-    if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
     New-Item -ItemType Directory -Force -Path $stage | Out-Null
-    Copy-Item $exe (Join-Path $stage "WordLens.exe")
-    if ($probe) { Copy-Item $probe (Join-Path $stage "ime_probe.exe") }
+    Copy-Item $exe (Join-Path $stage "WordLens.exe") -Force
+    if ($probe) { Copy-Item $probe (Join-Path $stage "ime_probe.exe") -Force }
 
     New-Item -ItemType Directory -Force -Path (Join-Path $stage "dict") | Out-Null
     foreach ($f in @("cedict.txt", "ecdict.csv", "NOTICE.md", "ECDICT-NOTICE.md")) {
         $src = Join-Path $root "dict\$f"
         if (-not (Test-Path $src)) { throw "Missing dictionary file: $src" }
-        Copy-Item $src (Join-Path $stage "dict\$f")
+        Copy-Item $src (Join-Path $stage "dict\$f") -Force
     }
     foreach ($f in @("LICENSE", "README.md")) {
         $src = Join-Path $root $f
-        if (Test-Path $src) { Copy-Item $src (Join-Path $stage $f) }
+        if (Test-Path $src) { Copy-Item $src (Join-Path $stage $f) -Force }
     }
     # Keep this script ASCII-only for Windows PowerShell 5.1; build the Chinese file name from code points.
     $guide = Join-Path $root "packaging\README-START.txt"
     if (Test-Path $guide) {
         $cnName = ([char]0x4F7F + [char]0x7528 + [char]0x8BF4 + [char]0x660E + ".txt")
-        Copy-Item $guide (Join-Path $stage $cnName)
+        Copy-Item $guide (Join-Path $stage $cnName) -Force
     }
 
     $zip = Join-Path $OutputDir "WordLens-Windows-x64.zip"
