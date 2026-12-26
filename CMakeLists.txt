@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
 project(wordlens LANGUAGES CXX)
 
+# 静态链接 CRT（Release /MT、Debug /MTd），分发时目标机无需安装 VC++ 运行库。
+# 必须在 project() 之前设置，以作用于后续所有 target。
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
