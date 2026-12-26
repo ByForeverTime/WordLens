@@ -1,0 +1,4 @@
+#include <windows.h>
+
+// 1 = IDI_APPLICATION：可执行文件图标与托盘/窗口图标共用
+1 ICON "wordlens.ico"
