@@ -18,7 +18,7 @@ struct Options {
 void usage() {
     puts("mac_ime_probe [--discover | --pid PID] [--tree] [--once] [--interval 100..2000]\n"
          "  默认自动跟随输入源，显示匹配进程可见窗口的 AX 文本（非最终候选解析）。\n"
-         "  --discover  仅报告启动后新增/消失的窗口进程和位置，不读文本\n"
+         "  --discover  报告窗口新增(+)、消失(-)、位置/尺寸/层级变化(~)，不读文本\n"
          "  --pid PID   仅检查指定输入法进程（请勿指定编辑器或浏览器）\n"
          "  --tree      同时展示无文本的节点和角色\n"
          "  --once      只采样一次；--interval 设置采样间隔（毫秒）\n"
@@ -118,14 +118,14 @@ void inspectWindows(int pid, NSArray<NSValue*>* rects, bool tree, NSMutableStrin
         windows = roots;
     }
     if (!windows.count) {
-        [out appendFormat:@"  AXWindows=%lu status=%d（有屏幕窗口，但未取得 AX 窗口）\n",
+        [out appendFormat:@"  AXWindows=%lu status=%d（未取得 AX 窗口）\n",
                           (unsigned long)windows.count, err];
     } else {
         Scan scan{160, 0, tree};
         NSUInteger visited = 0;
         for (id obj in windows) {
             AXUIElementRef win = (__bridge AXUIElementRef)obj;
-            if (visible(win, rects)) {
+            if (!rects.count || visible(win, rects)) {
                 ++visited;
                 walk(win, 0, scan, out);
             }
@@ -208,12 +208,13 @@ int run(Options opt) {
                 if (!opt.discover && !opt.pid && !matches(bid, bundle) &&
                     !(sourceID.length && [bid isEqualToString:sourceID]) && !(scim && isSCIMHost(bid, owner)))
                     continue;
-                NSString* line = [NSString stringWithFormat:@"pid=%@ %@ (%@) window=%@ rect=%.0f,%.0f %.0fx%.0f",
-                                                            pid, owner, bid ?: @"-", wid, r.origin.x, r.origin.y,
-                                                            r.size.width, r.size.height];
+                NSString* line = [NSString stringWithFormat:@"pid=%@ %@ (%@) window=%@ layer=%@ rect=%.0f,%.0f %.0fx%.0f",
+                                                            pid, owner, bid ?: @"-", wid, w[(id)kCGWindowLayer],
+                                                            r.origin.x, r.origin.y, r.size.width, r.size.height];
                 if (opt.discover) {
                     current[wid] = line;
                     if (previous && !previous[wid]) printf("+ %s\n", line.UTF8String);
+                    else if (previous && ![previous[wid] isEqualToString:line]) printf("~ %s\n", line.UTF8String);
                 } else {
                     [out appendFormat:@"%@\n", line];
                     if (!targets[pid]) targets[pid] = [NSMutableArray array];
@@ -225,8 +226,19 @@ int run(Options opt) {
                     if (!current[wid]) printf("- %s\n", [previous[wid] UTF8String]);
                 previous = current;
             } else {
+                // 窗口可能由客户端托管；仅在树诊断中直接查询已知的系统输入服务。
+                if (scim && opt.tree && !opt.pid && !targets.count) {
+                    for (NSString* bid in @[@"com.apple.inputmethod.SCIM", @"com.apple.TextInputUI.xpc.CursorUIViewService"]) {
+                        for (NSRunningApplication* app in [NSRunningApplication runningApplicationsWithBundleIdentifier:bid]) {
+                            if (app.terminated || app.processIdentifier <= 0) continue;
+                            NSNumber* pid = @(app.processIdentifier);
+                            targets[pid] = [NSMutableArray array];
+                            [out appendFormat:@"[SCIM] 无匹配可见窗口，直接查询 AX pid=%@ %@\n", pid, bid];
+                        }
+                    }
+                }
                 if (!targets.count)
-                    [out appendString:@"[等待] 未匹配到可见窗口；若候选已出现，请用 --discover 查找独立进程。\n"];
+                    [out appendString:@"[等待] 未找到窗口或可直接查询的进程，请用 --discover 观察窗口变化。\n"];
                 for (NSNumber* pid in targets) {
                     if (opt.tree) [out appendFormat:@"[AX] pid=%@\n", pid];
                     inspectWindows(pid.intValue, targets[pid], opt.tree, out);
