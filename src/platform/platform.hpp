@@ -78,6 +78,8 @@ struct UiSettings {
 
 // 主题解析（平台无关）：跟随系统时按 system_dark 选择暗色或浅色色板
 Palette resolvePalette(ThemePreference pref, bool system_dark);
+// 热键展示字符串，如 "Ctrl+Alt+F11"，供主面板底栏与设置窗口共用
+std::wstring formatHotkey(const HotkeyBinding& b);
 
 // 设置持久化（平台无关 INI，零第三方依赖）
 bool loadSettings(const std::filesystem::path& path, UiSettings& out);
@@ -93,7 +95,7 @@ struct PanelCallbacks {
 class IOverlayView {
 public:
     virtual ~IOverlayView() = default;
-    virtual bool init(const PanelCallbacks& cb) = 0;
+    virtual bool init(const PanelCallbacks& cb, const UiSettings& settings) = 0;
     virtual void show() = 0;
     virtual void hide() = 0;
     virtual bool visible() const = 0;

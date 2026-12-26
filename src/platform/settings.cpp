@@ -130,6 +130,17 @@ int parseIntClamped(const std::string& v, int lo, int hi, int def) {
 
 } // namespace
 
+std::wstring formatHotkey(const HotkeyBinding& b) {
+    std::wstring s;
+    if (b.ctrl) s += L"Ctrl+";
+    if (b.alt) s += L"Alt+";
+    if (b.shift) s += L"Shift+";
+    const int v = static_cast<int>(b.key);
+    if (v >= 0x70 && v <= 0x7B) s += L"F" + std::to_wstring(v - 0x70 + 1);
+    else s += L"未设置";
+    return s;
+}
+
 Palette resolvePalette(ThemePreference pref, bool system_dark) {
     const bool dark = (pref == ThemePreference::Dark) ||
                       (pref == ThemePreference::FollowSystem && system_dark);

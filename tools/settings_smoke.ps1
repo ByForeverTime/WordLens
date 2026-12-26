@@ -84,11 +84,15 @@ foreach ($pair in @(@(1, 140), @(2, 215), @(0, 55))) {
     if ($sel -ne $pair[0]) { $tabSwitchOk = $false }
 }
 
-# Click Save & Close (control id 1041).
+# Click Save (id 1041): should save without closing the dialog.
 $save = [WLSettingsSmoke]::GetDlgItem($dlg, 1041)
 $BM_CLICK = 0x00F5
 [void][WLSettingsSmoke]::SendMessage($save, $BM_CLICK, [IntPtr]::Zero, [IntPtr]::Zero)
 Start-Sleep -Milliseconds 300
+$staysOpen = [WLSettingsSmoke]::IsWindow($dlg)
+# Close dialog via WM_CLOSE.
+[void][WLSettingsSmoke]::PostMessage($dlg, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+Start-Sleep -Milliseconds 250
 $closed = -not [WLSettingsSmoke]::IsWindow($dlg)
 
 $dataDir = Join-Path $env:LOCALAPPDATA "WordLens"
@@ -102,5 +106,5 @@ $missing = @($keys | Where-Object { $iniText -notmatch [regex]::Escape($_) })
 $wbText = if (Test-Path $wb) { Get-Content $wb -Raw -Encoding UTF8 } else { "" }
 $templateOk = ($wbText.Contains("#zh2en") -and $wbText.Contains("#en2zh"))
 
-Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk closed=$closed missing_keys=$($missing.Count) wordbook_template=$templateOk"
-if (-not $tabSwitchOk -or -not $closed -or $missing.Count -gt 0 -or -not $templateOk) { exit 1 }
+Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) wordbook_template=$templateOk"
+if (-not $tabSwitchOk -or -not $staysOpen -or -not $closed -or $missing.Count -gt 0 -or -not $templateOk) { exit 1 }

@@ -29,7 +29,8 @@ constexpr int kLogBrowse = 1023, kLogMaxKb = 1024;
 constexpr int kWordbookPath = 1025, kWordbookBrowse = 1026, kWordbookOpen = 1027;
 constexpr int kTickMs = 1030, kUiaActiveMs = 1031, kUiaIdleMs = 1032;
 constexpr int kEmptyHold = 1033, kGlossLimit = 1034;
-constexpr int kReset = 1040, kSave = 1041, kHint = 1099;
+constexpr int kReset = 1040, kSave = 1041, kHint = 1099, kStatus = 1042;
+constexpr int kHeaderH = 36;
 
 HINSTANCE hinst() { return GetModuleHandleW(nullptr); }
 
@@ -183,9 +184,9 @@ void SettingsDialog::show(HWND owner) {
     wc.lpszClassName = kClassName;
     RegisterClassExW(&wc);
 
-    hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, kClassName, L"WordLens 设置",
+    hwnd_ = CreateWindowExW(0, kClassName, L"WordLens 设置",
                             WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                            CW_USEDEFAULT, 0, 600, 580, owner, nullptr,
+                            CW_USEDEFAULT, 0, 600, 632, owner, nullptr,
                             wc.hInstance, this);
     SetWindowLongPtrW(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
 
@@ -198,8 +199,15 @@ void SettingsDialog::show(HWND owner) {
     SendMessageW(hwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
 
     buildUi(owner);
+    // 统一字体，并把内容整体下移 kHeaderH 给顶部标题栏留位
     EnumChildWindows(hwnd_, [](HWND c, LPARAM f) -> BOOL {
         SendMessageW(c, WM_SETFONT, static_cast<WPARAM>(f), TRUE);
+        RECT rc{};
+        GetWindowRect(c, &rc);
+        POINT p{rc.left, rc.top};
+        ScreenToClient(GetParent(c), &p);
+        SetWindowPos(c, nullptr, p.x, p.y + kHeaderH, 0, 0,
+                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         return TRUE;
     }, reinterpret_cast<LPARAM>(font_));
     loadControls();
@@ -347,8 +355,13 @@ void SettingsDialog::buildUi(HWND owner) {
             L"• 所有修改保存在 %LOCALAPPDATA%\\WordLens\\settings.json。",
          36, 326, 508, 140);
 
-    addButton(hwnd_, kReset, L"恢复默认", 344, 518, 110, 28);
-    addButton(hwnd_, kSave, L"保存并关闭", 464, 518, 120, 28);
+    addButton(hwnd_, kReset, L"恢复默认", 380, 518, 100, 28);
+    HWND save_btn = addButton(hwnd_, kSave, L"保存", 490, 518, 90, 28);
+    SendMessageW(save_btn, BM_SETSTYLE, BS_DEFPUSHBUTTON, TRUE);
+    status_ = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP,
+                            24, 524, 300, 22, hwnd_,
+                            reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStatus)),
+                            hinst(), nullptr);
     (void)owner;
 }
 
@@ -496,7 +509,8 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         SetBkMode(dc, TRANSPARENT);
         const HWND ctrl = reinterpret_cast<HWND>(lp);
         const int id = GetDlgCtrlID(ctrl);
-        SetTextColor(dc, id == kHint ? kPanelSub
+        SetTextColor(dc, id == kStatus ? kPanelAccent
+                       : id == kHint ? kPanelSub
                        : ((GetWindowLongPtrW(ctrl, GWL_STYLE) & BS_GROUPBOX) && id == 0)
                              ? kPanelAccent : kPanelText);
         return reinterpret_cast<LRESULT>(GetStockObject(NULL_BRUSH));
@@ -506,11 +520,29 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         RECT rc{};
         GetClientRect(hwnd, &rc);
         FillRect(dc, &rc, self->bg_brush_);
-        // 顶部 3px 强调线，与主面板强调色一致
+        // 顶栏：与主面板同色，带强调点与名称，顶部 3px 强调线
+        RECT header{0, 0, rc.right, kHeaderH};
+        FillRect(dc, &header, self->bar_brush_);
         RECT accent{0, 0, rc.right, 3};
         HBRUSH ab = CreateSolidBrush(kPanelAccent);
         FillRect(dc, &accent, ab);
+        RECT border{0, kHeaderH - 1, rc.right, kHeaderH};
+        HBRUSH bb = CreateSolidBrush(kPanelBorder);
+        FillRect(dc, &border, bb);
         DeleteObject(ab);
+        DeleteObject(bb);
+        HGDIOBJ old = SelectObject(dc, self->font_);
+        HBRUSH dot = CreateSolidBrush(kPanelAccent);
+        HGDIOBJ oldb = SelectObject(dc, dot);
+        Ellipse(dc, 16, kHeaderH / 2 - 3, 22, kHeaderH / 2 + 3);
+        SelectObject(dc, oldb);
+        DeleteObject(dot);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, kPanelText);
+        RECT title_rc{30, 3, 260, kHeaderH};
+        DrawTextW(dc, L"WordLens 设置", -1,
+                  &title_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, old);
         return TRUE;
     }
     if (msg == WM_NOTIFY && self) {
@@ -525,10 +557,11 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         switch (id) {
             case kSave:
                 self->apply();
-                DestroyWindow(hwnd);
+                SetWindowTextW(self->status_, L"设置已保存并立即生效");
                 return 0;
             case kReset:
                 self->resetDefaults();
+                SetWindowTextW(self->status_, L"");
                 return 0;
             case kLogBrowse:
                 self->browsePath(self->edit_log_path_);

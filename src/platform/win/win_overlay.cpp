@@ -23,6 +23,18 @@ int scaleFactor() {
 
 const wchar_t* kClassName = L"WordLensOverlayWnd";
 
+// 将面板限制在当前显示器工作区内，避免拖出屏幕后无法找回
+void clampToWorkArea(HWND hwnd, int w, int h, int& x, int& y) {
+    HMONITOR mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (!GetMonitorInfoW(mon, &mi)) return;
+    x = std::clamp(x, static_cast<int>(mi.rcWork.left),
+                   static_cast<int>(std::max(mi.rcWork.left, mi.rcWork.right - w)));
+    y = std::clamp(y, static_cast<int>(mi.rcWork.top),
+                   static_cast<int>(std::max(mi.rcWork.top, mi.rcWork.bottom - h)));
+}
+
 } // namespace
 
 WinOverlay::~WinOverlay() {
@@ -31,8 +43,9 @@ WinOverlay::~WinOverlay() {
     if (hwnd_) DestroyWindow(hwnd_);
 }
 
-bool WinOverlay::init(const PanelCallbacks& cb) {
+bool WinOverlay::init(const PanelCallbacks& cb, const UiSettings& settings) {
     cb_ = cb;
+    settings_ = settings;
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = &WinOverlay::wndProc;
@@ -55,6 +68,9 @@ void WinOverlay::show() {
     visible_ = true;
     shown_at_ = GetTickCount64();
     last_key_.clear(); // 重新显示时强制重绘一帧
+    // 词典尚未加载完时也要立刻画出等待帧并定好位置，
+    // 否则首次 ShowWindow 会在 (0,0) 露出 440x100 的空白窗口，等 2s 后才跳到右上角。
+    if (!positioned_) paint();
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 }
 
@@ -111,7 +127,9 @@ void WinOverlay::render(const std::vector<DisplayRow>& rows,
                        (settings.layout == LayoutMode::DoubleLine ? L"2" : L"1") + L"|" +
                        (settings.show_numbers ? L"1" : L"0") + L"|" +
                        (settings.transparent ? L"1" : L"0") + L"|" +
-                       std::to_wstring(settings.panel_width);
+                       std::to_wstring(settings.panel_width) + L"|" +
+                       formatHotkey(settings.toggle_key) + L"|" +
+                       formatHotkey(settings.mode_key);
     for (const auto& r : rows) {
         key += L"\x1F" + r.source_text + L"\x1F" + r.gloss + L"\x1F" + r.tag;
     }
@@ -283,9 +301,11 @@ void WinOverlay::paint() {
     DeleteObject(foot_brush);
     SetTextColor(mem, toColor(pal.sub));
     SelectObject(mem, font_en_);
-    DrawTextW(mem, L"F11 开关 · F12 切换模式", -1,
+    const std::wstring hotkey_hint = formatHotkey(settings_.toggle_key) + L" 开关 · " +
+                                     formatHotkey(settings_.mode_key) + L" 切换模式";
+    DrawTextW(mem, hotkey_hint.c_str(), -1,
               &RECT{pad, footer_y, w_ - pad, footer_y + footer_h},
-              DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     DrawTextW(mem, L"离线词典", -1,
               &RECT{pad, footer_y, w_ - pad, footer_y + footer_h},
               DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
@@ -301,13 +321,19 @@ void WinOverlay::paint() {
         px[o + 3] = transparent_corner ? 0 : 255;
     }
 
-    // 初次显示时放到右上角（位置由 settings 决定，默认右上角）
+    // 初次显示时放到当前显示器右上角（位置由 settings 决定，默认右上角）
     if (!positioned_) {
-        const int sw = GetSystemMetrics(SM_CXSCREEN);
-        x_ = settings_.panel_x >= 0 ? settings_.panel_x : std::max(0, sw - w_ - 16);
-        y_ = settings_.panel_y >= 0 ? settings_.panel_y : 64;
-        x_ = std::clamp(x_, 0, std::max(0, sw - w_));
-        y_ = std::clamp(y_, 0, std::max(0, GetSystemMetrics(SM_CYSCREEN) - h_));
+        HMONITOR mon = MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY);
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(mon, &mi)) {
+            x_ = settings_.panel_x >= 0 ? settings_.panel_x : mi.rcWork.right - w_ - 16;
+            y_ = settings_.panel_y >= 0 ? settings_.panel_y : mi.rcWork.top + 64;
+        } else {
+            x_ = std::max(0, GetSystemMetrics(SM_CXSCREEN) - w_ - 16);
+            y_ = 64;
+        }
+        clampToWorkArea(hwnd_, w_, h_, x_, y_);
         positioned_ = true;
     }
     POINT pt{x_, y_};
@@ -366,18 +392,27 @@ LRESULT CALLBACK WinOverlay::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             if (hit == -1) {
                 SetCapture(hwnd);
                 self->dragging_ = true;
-                self->drag_offset_ = POINT{x, y};
                 self->drag_start_ = POINT{self->x_, self->y_};
+                GetCursorPos(&self->drag_last_screen_);
             }
             return 0;
         }
         case WM_MOUSEMOVE: {
             if (!self || !self->dragging_) return 0;
-            const int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
-            self->x_ = self->drag_start_.x + (x - self->drag_offset_.x);
-            self->y_ = self->drag_start_.y + (y - self->drag_offset_.y);
-            SetWindowPos(hwnd, nullptr, self->x_, self->y_, 0, 0,
-                         SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            POINT cur{};
+            GetCursorPos(&cur);
+            const int dx = cur.x - self->drag_last_screen_.x;
+            const int dy = cur.y - self->drag_last_screen_.y;
+            self->drag_last_screen_ = cur;
+            int nx = self->x_ + dx;
+            int ny = self->y_ + dy;
+            clampToWorkArea(hwnd, self->w_, self->h_, nx, ny);
+            if (nx != self->x_ || ny != self->y_) {
+                self->x_ = nx;
+                self->y_ = ny;
+                SetWindowPos(hwnd, nullptr, self->x_, self->y_, 0, 0,
+                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
             return 0;
         }
         case WM_LBUTTONUP: {

@@ -13,7 +13,7 @@ public:
     WinOverlay() = default;
     ~WinOverlay() override;
 
-    bool init(const PanelCallbacks& cb) override;
+    bool init(const PanelCallbacks& cb, const UiSettings& settings) override;
     void show() override;
     void hide() override;
     bool visible() const override;
@@ -36,8 +36,8 @@ private:
     bool visible_ = false;
     bool positioned_ = false;
     bool dragging_ = false;
-    POINT drag_offset_{};
     POINT drag_start_{};
+    POINT drag_last_screen_{};   // 上一次鼠标屏幕坐标，避免窗口移动后客户区坐标漂移
     int pressed_hit_ = -2;       // -2=无按下, -1=拖动区, >=0=按钮/候选行
     ULONGLONG shown_at_ = 0;     // 面板显示时刻，防刚弹出即误触 ×
     int flash_row_ = -1;

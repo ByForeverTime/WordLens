@@ -22,7 +22,7 @@ struct RenderFrame {
 
 class FakeOverlay : public IOverlayView {
 public:
-    bool init(const PanelCallbacks&) override { return true; }
+    bool init(const PanelCallbacks&, const UiSettings&) override { return true; }
     void show() override { shown_ = true; }
     void hide() override { shown_ = false; }
     bool visible() const override { return shown_; }

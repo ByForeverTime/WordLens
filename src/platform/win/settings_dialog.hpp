@@ -62,6 +62,7 @@ private:
     HWND edit_tick_ms_ = nullptr, edit_uia_active_ms_ = nullptr;
     HWND edit_uia_idle_ms_ = nullptr, edit_empty_hold_ = nullptr;
     HWND edit_gloss_limit_ = nullptr;
+    HWND status_ = nullptr;
 };
 
 } // namespace wordlens::platform::win

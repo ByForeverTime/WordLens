@@ -33,7 +33,7 @@ bool AppRuntime::init(const std::filesystem::path& data_dir,
         settings_.panel_y = y;
         platform::saveSettings(data_dir / "settings.json", settings_);
     };
-    view_.init(panel_cb);
+    view_.init(panel_cb, settings_);
 
     platform::TrayCallbacks tray_cb;
     tray_cb.on_toggle_enabled = [this]() { onToggleEnabled(); };
@@ -181,13 +181,11 @@ void AppRuntime::tick() {
         std::lock_guard<std::mutex> lk(dict_mu_);
         tr = translator_;
     }
-    if (!tr) return; // 词典仍在后台加载
-
     std::vector<DisplayRow> rows;
     std::wstring composition;
     const Mode mode = controller_.mode();
 
-    if (mode == Mode::Ime) {
+    if (mode == Mode::Ime && tr) {
         // 先喂入最新快照做内容级去重，再从稳定后的 currentSnapshot() 渲染。
         // 绝不能只在 acceptCandidateSnapshot() 返回 true 时才填 rows：
         // 内容未变返回 false 时会把 rows 留空并计算出新的渲染 key，导致
@@ -199,9 +197,9 @@ void AppRuntime::tick() {
         composition = stable.composition;
         rows = tr->renderIme(stable, static_cast<size_t>(settings_.max_rows),
                              static_cast<size_t>(settings_.gloss_limit));
-    } else {
+    } else if (mode == Mode::Prefix) {
         composition = controller_.letters();
-        if (!composition.empty()) {
+        if (!composition.empty() && tr) {
             rows = tr->renderPrefix(composition, static_cast<size_t>(settings_.max_rows),
                                     static_cast<size_t>(settings_.gloss_limit));
         }
