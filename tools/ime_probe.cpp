@@ -161,19 +161,19 @@ bool isHostName(const std::wstring& n) {
 
 bool isCandidateContainer(CONTROLTYPEID ct, const std::wstring& name,
                           const std::wstring& id) {
-    if (id == L"IME_Candidate_Window" || id == L"IME_Prediction_Window") return true;
-    if (ct == UIA_ListControlTypeId &&
-        (name == L"候选项面板" || name == L"Candidate panel" || name == L"Candidates")) return true;
-    if (ct == UIA_MenuControlTypeId &&
-        (name.find(L"候选项") != std::wstring::npos ||
-         name.find(L"Candidate") != std::wstring::npos)) return true;
+    if (id.compare(0, 4, L"IME_") == 0 ||
+        id.find(L"Candidate") != std::wstring::npos) return true;
+    if (name.find(L"候选项") != std::wstring::npos ||
+        name.find(L"Candidate") != std::wstring::npos) {
+        if (ct == UIA_ListControlTypeId || ct == UIA_MenuControlTypeId || ct == 50033) return true;
+    }
     return false;
 }
 
 // 使用输出参数 + 原始指针转移，避免 ComPtr 拷贝
 bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
                   IUIAutomationElement** out) {
-    if (!node || depth > 4) return false;
+    if (!node || depth > 5) return false;
     ComPtr<IUIAutomationElementArray> arr;
     if (!getChildren(uia, node, arr.put()) || !arr) return false;
     int len = 0;
@@ -263,6 +263,65 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
     return !out.empty();
 }
 
+void dumpNode(IUIAutomation* uia, IUIAutomationElement* node, int depth, int& printed) {
+    if (!node || depth > 5 || printed >= 40) return;
+    ComPtr<IUIAutomationElementArray> arr;
+    if (!getChildren(uia, node, arr.put()) || !arr) return;
+    int len = 0;
+    arr->get_Length(&len);
+    for (int i = 0; i < len; ++i) {
+        ComPtr<IUIAutomationElement> child;
+        if (FAILED(arr->GetElement(i, child.put())) || !child) continue;
+        BSTR name = nullptr, id = nullptr;
+        CONTROLTYPEID ct = 0;
+        child->get_CurrentName(&name);
+        child->get_CurrentAutomationId(&id);
+        child->get_CurrentControlType(&ct);
+        const std::wstring n = bstrToWide(name), aid = bstrToWide(id);
+        if (name) SysFreeString(name);
+        if (id) SysFreeString(id);
+        const bool interesting =
+            n.find(L"候选") != std::wstring::npos || n.find(L"Candidate") != std::wstring::npos ||
+            n.find(L"输入") != std::wstring::npos || n.find(L"Input") != std::wstring::npos ||
+            aid.find(L"IME_") == 0 || ct == UIA_ListItemControlTypeId || ct == 50033;
+        if (interesting) {
+            std::cout << "[dump] d=" << depth << " ct=" << ct
+                      << " name=\"" << wideToUtf8(n) << "\""
+                      << " id=\"" << wideToUtf8(aid) << "\"\n";
+            ++printed;
+        }
+        dumpNode(uia, child.get(), depth + 1, printed);
+    }
+}
+
+void dumpImeTree(IUIAutomation* uia) {
+    ComPtr<IUIAutomationElement> root;
+    if (FAILED(uia->GetRootElement(root.put())) || !root) return;
+    int printed = 0;
+    std::cout << "[dump] --- UIA nodes related to IME ---\n";
+    dumpNode(uia, root.get(), 0, printed);
+    if (printed == 0) std::cout << "[dump] none found\n";
+    std::cout << "[dump] -------------------------------\n";
+}
+
+void printForegroundInfo() {
+    HWND fg = GetForegroundWindow();
+    if (!fg) return;
+    wchar_t title[256] = {};
+    GetWindowTextW(fg, title, 256);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(fg, &pid);
+    wchar_t exe[MAX_PATH] = {};
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (h) {
+        DWORD sz = MAX_PATH;
+        QueryFullProcessImageNameW(h, 0, exe, &sz);
+        CloseHandle(h);
+    }
+    std::cout << "[dump] foreground: \"" << wideToUtf8(title)
+              << "\" pid=" << pid << " exe=\"" << wideToUtf8(exe) << "\"\n";
+}
+
 // ---------- 实现 ICandidateProvider 契约 ----------
 class MsPinyinUiaProvider : public wordlens::ICandidateProvider {
 public:
@@ -299,6 +358,7 @@ private:
         }
         bool had_items = false;
         double last_dbg = 0.0;
+        double last_dump = 0.0;
         while (running_.load()) {
             const bool active = keyActive(2.0);
             if (active || had_items) {
@@ -329,6 +389,11 @@ private:
                         last_dbg = t;
                         std::cout << "[dbg] key received, but UIA candidate panel not found/empty; "
                                   << "check: Microsoft Pinyin active, typing in a non-admin window\n";
+                    }
+                    if (t - last_dump > 4.0) {
+                        last_dump = t;
+                        printForegroundInfo();
+                        dumpImeTree(uia.get());
                     }
                     if (had_items) {
                         had_items = false;
