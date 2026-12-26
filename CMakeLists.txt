@@ -45,13 +45,22 @@ add_executable(wordlens_tests
 target_link_libraries(wordlens_tests PRIVATE wordlens_app wordlens_platform wordlens_core wordlens_base)
 add_test(NAME wordlens_unit_tests COMMAND wordlens_tests)
 
-# 链路验证工具：控制台读取微软拼音候选（实现 ICandidateProvider 契约）
-option(WORDLENS_PROBE_DEBUG "Enable debug/dump output in ime_probe" OFF)
-add_executable(ime_probe tools/ime_probe.cpp)
-target_compile_definitions(ime_probe PRIVATE
-    $<$<BOOL:${WORDLENS_PROBE_DEBUG}>:WORDLENS_PROBE_DEBUG>
-)
-target_link_libraries(ime_probe PRIVATE wordlens_core user32 ole32 oleaut32)
+# 输入法探针：Windows 读取微软拼音候选，macOS 探测候选窗口和辅助功能节点
+if(WIN32)
+    option(WORDLENS_PROBE_DEBUG "Enable debug/dump output in ime_probe" OFF)
+    add_executable(ime_probe tools/ime_probe.cpp)
+    target_compile_definitions(ime_probe PRIVATE
+        $<$<BOOL:${WORDLENS_PROBE_DEBUG}>:WORDLENS_PROBE_DEBUG>
+    )
+    target_link_libraries(ime_probe PRIVATE wordlens_core user32 ole32 oleaut32)
+elseif(APPLE)
+    enable_language(OBJCXX)
+    add_executable(mac_ime_probe tools/mac_ime_probe.mm)
+    set_target_properties(mac_ime_probe PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
+    target_compile_options(mac_ime_probe PRIVATE -fobjc-arc)
+    target_link_libraries(mac_ime_probe PRIVATE "-framework AppKit" "-framework Carbon"
+        "-framework ApplicationServices" "-framework CoreGraphics")
+endif()
 
 # 可移植层：平台抽象 + 应用编排（core / app 不依赖 Win32，供未来 macOS 复用）
 add_library(wordlens_platform STATIC
