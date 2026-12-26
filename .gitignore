@@ -1,0 +1,33 @@
+# 构建产物
+build/
+out/
+*.obj
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# CMake / IDE
+CMakeCache.txt
+CMakeFiles/
+.vs/
+.vscode/
+.idea/
+*.sln
+*.vcxproj*
+
+# 运行时数据（词典数据由构建脚本生成或随发行包提供）
+dict/cedict.txt
+dict/ecdict.csv
+dict/*.bin
+cache.json
+settings.json
+pos.json
+logs/
+
+# 系统/临时
+Thumbs.db
+desktop.ini
+*.tmp
