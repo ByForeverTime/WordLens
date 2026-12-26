@@ -277,7 +277,7 @@ public:
         canvas_->mode = mode;
         canvas_->dark = system_dark;
         canvas_->composition = composition;
-        auto count = std::min<size_t>(rows.size(), std::clamp(settings.max_rows, 1, 7));
+        auto count = std::min<size_t>(rows.size(), std::clamp(settings.max_rows, 1, 10));
         canvas_->rows.assign(rows.begin(), rows.begin() + count);
         [canvas_ resizeAt:topLeft(panel_)];
     }
