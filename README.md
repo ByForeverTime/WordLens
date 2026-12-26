@@ -96,7 +96,17 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 .\build\wordlens_tests.exe
 ```
 
-目前 110 项断言全部通过（状态机、词典解析与词形还原、前缀索引、用户单词本、外部后端短路）。
+目前 134 项断言全部通过（状态机、词典解析与词形还原、前缀索引、用户单词本、外部后端短路、UI 稳定性与热键幂等）。
+
+### 4. UI 冒烟测试（防闪动/卡死回归）
+
+启动 `WordLens.exe` 后，另开 PowerShell 运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\ui_smoke.ps1 -Rounds 20
+```
+
+脚本向本程序消息窗口投递 `WM_HOTKEY`（不干扰全局按键），连续切换 F11/F12，检查消息循环与面板窗口始终响应且 F11 能唤出面板。核心逻辑另有 `tests/test_ui_stability.cpp` 用 UT 保护「内容级快照去重、空候选防抖、Provider 启停幂等」。
 
 ## 目录结构
 

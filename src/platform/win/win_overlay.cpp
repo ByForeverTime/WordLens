@@ -51,6 +51,7 @@ bool WinOverlay::init(const PanelCallbacks& cb) {
 void WinOverlay::show() {
     if (!hwnd_) return;
     visible_ = true;
+    last_key_.clear(); // 重新显示时强制重绘一帧
     ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
 }
 
@@ -118,6 +119,7 @@ void WinOverlay::render(const std::vector<DisplayRow>& rows,
     mode_ = mode;
     settings_ = settings;
     system_dark_ = system_dark;
+    if (!visible_) return; // 隐藏态不提交位图，避免无效重绘
     ensureFont(settings.zh_font_pt, settings.en_ratio);
     paint();
 }

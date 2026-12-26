@@ -4,69 +4,75 @@ namespace wordlens {
 
 AppController::AppController(bool sentinel_while_off, Mode initial_mode)
     : enabled_(false),
-      mode_(initial_mode == Mode::Prefix ? Mode::Prefix : Mode::Ime),
+      mode_(static_cast<int>(initial_mode == Mode::Prefix ? Mode::Prefix : Mode::Ime)),
       sentinel_while_off_(sentinel_while_off) {}
 
 bool AppController::toggleEnabled() {
-    enabled_ = !enabled_;
+    enabled_.store(!enabled_.load());
     clearSession();
-    // 允许 F11 开启瞬间立即补读当前候选（输入中途开启即时生效）
-    last_revision_ = 0;
-    return enabled_;
+    return enabled();
 }
 
 Mode AppController::toggleMode() {
-    mode_ = (mode_ == Mode::Ime) ? Mode::Prefix : Mode::Ime;
+    const Mode next = (mode() == Mode::Ime) ? Mode::Prefix : Mode::Ime;
+    mode_.store(static_cast<int>(next));
     clearSession();
-    last_revision_ = 0;
-    return mode_;
+    return next;
 }
 
 bool AppController::shouldReadCandidates() const noexcept {
-    return enabled_ && mode_ == Mode::Ime;
+    return enabled() && mode() == Mode::Ime;
 }
 
 bool AppController::shouldCollectLetters() const noexcept {
-    return enabled_ && mode_ == Mode::Prefix;
+    return enabled() && mode() == Mode::Prefix;
 }
 
 bool AppController::acceptCandidateSnapshot(const CandidateSnapshot& snap) {
     if (!shouldReadCandidates()) {
         return false;
     }
-    if (snap.revision <= last_revision_) {
-        return false;
-    }
-    last_revision_ = snap.revision;
-    snapshot_ = snap;
-    return true;
+    return stabilizer_.update(snap);
+}
+
+std::wstring AppController::letters() const {
+    std::lock_guard<std::mutex> lk(letters_mu_);
+    return letters_;
+}
+
+bool AppController::hasLetters() const {
+    std::lock_guard<std::mutex> lk(letters_mu_);
+    return !letters_.empty();
 }
 
 void AppController::feedLetter(wchar_t ch) {
     if (!shouldCollectLetters()) {
         return;
     }
+    std::lock_guard<std::mutex> lk(letters_mu_);
     if (ch >= L'A' && ch <= L'Z') {
-        letters_.push_back(static_cast<wchar_t>(ch - L'A' + L'a'));
+        letters_.push_back(static_cast<wchar_t>(ch - L'A' + 'a'));
     } else if (ch >= L'a' && ch <= L'z') {
         letters_.push_back(ch);
     }
 }
 
 void AppController::backspace() {
-    if (!shouldCollectLetters() || letters_.empty()) {
+    if (!shouldCollectLetters()) {
         return;
     }
-    letters_.pop_back();
+    std::lock_guard<std::mutex> lk(letters_mu_);
+    if (!letters_.empty()) letters_.pop_back();
 }
 
 void AppController::clearLetters() {
+    std::lock_guard<std::mutex> lk(letters_mu_);
     letters_.clear();
 }
 
 void AppController::clearSession() {
-    snapshot_ = CandidateSnapshot{};
-    letters_.clear();
+    stabilizer_.reset();
+    clearLetters();
 }
 
 } // namespace wordlens

@@ -16,6 +16,7 @@
 #include "state_machine.hpp"
 #include "translator.hpp"
 #include "types.hpp"
+#include "ui_stability.hpp"
 #include "wordbook.hpp"
 
 namespace wordlens::app {
@@ -55,6 +56,8 @@ private:
     AppController controller_;
     UserWordbook wordbook_;
     std::unique_ptr<ICandidateProvider> provider_;
+    ProviderLifecycle provider_lifecycle_;
+    void syncProvider();
 
     std::mutex dict_mu_;
     std::shared_ptr<LocalDictionary> dict_;

@@ -28,6 +28,8 @@ private:
     void loop();
 
     ImeMonitor& monitor_;
+    HANDLE stop_event_ = nullptr;   // 有信号 = 请求暂停/停止
+    HANDLE resume_event_ = nullptr; // 有信号 = 请求恢复运行
     std::atomic<bool> running_{false};
     uint64_t revision_ = 0;
     mutable std::mutex mu_;

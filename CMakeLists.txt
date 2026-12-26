@@ -16,6 +16,7 @@ add_library(wordlens_core STATIC
     src/core/dictionary.cpp
     src/core/translator.cpp
     src/core/wordbook.cpp
+    src/core/ui_stability.cpp
 )
 target_include_directories(wordlens_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 
@@ -26,6 +27,7 @@ add_executable(wordlens_tests
     tests/test_dictionary.cpp
     tests/test_translator.cpp
     tests/test_wordbook.cpp
+    tests/test_ui_stability.cpp
 )
 target_link_libraries(wordlens_tests PRIVATE wordlens_core)
 add_test(NAME wordlens_unit_tests COMMAND wordlens_tests)

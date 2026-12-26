@@ -125,23 +125,45 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
 
 } // namespace
 
-MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor) : monitor_(monitor) {}
+MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor) : monitor_(monitor) {
+    stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    resume_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+}
 
-MsPinyinProvider::~MsPinyinProvider() { stop(); }
+MsPinyinProvider::~MsPinyinProvider() {
+    running_.store(false);
+    if (stop_event_) SetEvent(stop_event_);
+    if (resume_event_) SetEvent(resume_event_);
+    // 后台线程只创建一次；退出时限时等待，超时则交由进程收尾，不阻塞热键路径
+    bool joined = false;
+    if (worker_.joinable() &&
+        WaitForSingleObject(worker_.native_handle(), 1500) == WAIT_OBJECT_0) {
+        worker_.join();
+        joined = true;
+    } else if (worker_.joinable()) {
+        worker_.detach();
+    }
+    if (joined) {
+        if (stop_event_) CloseHandle(stop_event_);
+        if (resume_event_) CloseHandle(resume_event_);
+    }
+}
 
 ProviderInfo MsPinyinProvider::info() const {
     return {L"ms-pinyin", L"微软拼音（UIA 零注入）", CAP_COMPOSITION};
 }
 
 void MsPinyinProvider::start() {
-    if (running_.load()) return;
-    running_.store(true);
-    worker_ = std::thread([this] { loop(); });
+    if (running_.exchange(true)) return;
+    if (stop_event_) ResetEvent(stop_event_);
+    if (resume_event_) SetEvent(resume_event_);
+    if (!worker_.joinable()) worker_ = std::thread([this] { loop(); });
 }
 
 void MsPinyinProvider::stop() {
-    running_.store(false);
-    if (worker_.joinable()) worker_.join();
+    if (!running_.exchange(false)) return;
+    if (stop_event_) SetEvent(stop_event_);
+    // 零阻塞：只切换信号，常驻后台线程立即进入暂停等待，不 join
 }
 
 CandidateSnapshot MsPinyinProvider::poll() const noexcept {
@@ -158,15 +180,21 @@ void MsPinyinProvider::loop() {
         return;
     }
     bool had_items = false;
-    while (running_.load()) {
+    while (true) {
+        if (!running_.load()) {
+            if (WaitForSingleObject(resume_event_, INFINITE) != WAIT_OBJECT_0) break;
+            ResetEvent(resume_event_);
+            continue;
+        }
         const bool active = monitor_.active(3.0);
         if (active || had_items) {
             std::vector<std::wstring> items;
             bool ok = false;
-            for (int attempt = 0; attempt < 3 && (!ok || items.empty()); ++attempt) {
-                if (attempt > 0) std::this_thread::sleep_for(std::chrono::milliseconds(60));
+            for (int attempt = 0; running_.load() && attempt < 3 && (!ok || items.empty()); ++attempt) {
+                if (attempt > 0 && WaitForSingleObject(stop_event_, 60) == WAIT_OBJECT_0) break;
                 try { ok = readMspyCandidates(uia.get(), items); } catch (...) { ok = false; }
             }
+            if (!running_.load()) continue;
             if (ok && !items.empty()) {
                 had_items = true;
                 std::lock_guard<std::mutex> lk(mu_);
@@ -184,10 +212,10 @@ void MsPinyinProvider::loop() {
                 std::lock_guard<std::mutex> lk(mu_);
                 latest_ = CandidateSnapshot{};
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(active ? 120 : 500));
+            if (WaitForSingleObject(stop_event_, active ? 120 : 500) == WAIT_OBJECT_0) continue;
         } else {
             if (monitor_.stale(1.5)) monitor_.clear();
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            if (WaitForSingleObject(stop_event_, 500) == WAIT_OBJECT_0) continue;
         }
     }
     CoUninitialize();

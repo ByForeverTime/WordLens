@@ -78,23 +78,23 @@ void AppRuntime::loadDictionaryAsync(const std::filesystem::path& dict_dir) {
     });
 }
 
+void AppRuntime::syncProvider() {
+    if (!provider_) return;
+    const ProviderAction action = provider_lifecycle_.sync(controller_.enabled(), controller_.mode());
+    if (action == ProviderAction::Start) provider_->start();
+    else if (action == ProviderAction::Stop) provider_->stop();
+}
+
 void AppRuntime::onToggleEnabled() {
     const bool now = controller_.toggleEnabled();
-    if (now) {
-        onShowPanel();
-        if (provider_) provider_->start();
-    } else {
-        if (provider_) provider_->stop();
-        view_.hide();
-    }
+    if (now) onShowPanel();
+    else view_.hide();
+    // Provider 启停由 80ms tick 中的 ProviderLifecycle 统一驱动，
+    // 热键回调保持微秒级，避免同步 join 后台线程导致界面卡死。
 }
 
 void AppRuntime::onToggleMode() {
     controller_.toggleMode();
-    if (provider_) {
-        if (controller_.shouldReadCandidates()) provider_->start();
-        else provider_->stop();
-    }
     if (controller_.enabled()) onShowPanel();
 }
 
@@ -135,6 +135,7 @@ void AppRuntime::onClearLetters() {
 }
 
 void AppRuntime::tick() {
+    syncProvider();
     if (!controller_.enabled() || panel_hidden_) return;
 
     std::shared_ptr<Translator> tr;
