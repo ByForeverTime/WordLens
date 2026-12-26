@@ -7,6 +7,7 @@
 
 using wordlens::AppController;
 using wordlens::CandidateSnapshot;
+using wordlens::EmptyReadGate;
 using wordlens::Mode;
 using wordlens::ProviderAction;
 using wordlens::ProviderLifecycle;
@@ -95,4 +96,40 @@ void test_ui_stability() {
     apply(false, Mode::Ime);
     apply(false, Mode::Ime);
     CHECK(stops == t0 + 1);
+}
+
+// 回归 4：输入「你好」后等待 3s，UIA 偶发单次读空不应清空已显示的翻译；
+// 只有连续读空或用户主动提交/取消才确认候选结束。
+void test_empty_read_hold() {
+    EmptyReadGate gate(4);
+    // 连续 3 次瞬时读空：保持显示
+    CHECK(!gate.onEmptyRead());
+    CHECK(!gate.onEmptyRead());
+    CHECK(!gate.onEmptyRead());
+    CHECK(gate.streak() == 3);
+
+    // 再次读到候选：计数归零
+    gate.onItemsRead();
+    CHECK(gate.streak() == 0);
+    CHECK(!gate.onEmptyRead());
+    CHECK(!gate.onEmptyRead());
+
+    // 第 4 次连续读空：确认候选窗关闭
+    CHECK(!gate.onEmptyRead());
+    CHECK(gate.onEmptyRead());
+    CHECK(gate.streak() == 4);
+
+    // 用户提交/取消（空格/回车/Esc/选词）：立即确认，无需再等 4 轮
+    gate.reset();
+    CHECK(!gate.onEmptyRead());
+    CHECK(gate.onSessionEnd());
+    CHECK(gate.streak() == 4);
+
+    // 阈值可配置
+    EmptyReadGate fast(2);
+    CHECK(!fast.onEmptyRead());
+    CHECK(fast.onEmptyRead());
+    fast.onItemsRead();
+    CHECK(!fast.onEmptyRead());
+    CHECK(fast.onEmptyRead());
 }

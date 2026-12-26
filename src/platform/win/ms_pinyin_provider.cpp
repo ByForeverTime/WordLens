@@ -125,9 +125,22 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
 
 } // namespace
 
-MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor) : monitor_(monitor) {
+MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor, LogFn logger)
+    : monitor_(monitor), logger_(std::move(logger)) {
     stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     resume_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    last_clear_epoch_ = monitor_.clearEpoch();
+}
+
+void MsPinyinProvider::log(const std::wstring& msg) const {
+    if (logger_) logger_(msg);
+}
+
+void MsPinyinProvider::publishEmpty() {
+    std::lock_guard<std::mutex> lk(mu_);
+    CandidateSnapshot s;
+    s.revision = ++revision_;
+    latest_ = std::move(s);
 }
 
 MsPinyinProvider::~MsPinyinProvider() {
@@ -155,6 +168,9 @@ ProviderInfo MsPinyinProvider::info() const {
 
 void MsPinyinProvider::start() {
     if (running_.exchange(true)) return;
+    empty_gate_.reset();
+    last_clear_epoch_ = monitor_.clearEpoch();
+    publishEmpty(); // 清除上一轮残留，避免重新开启时闪出旧释义
     if (stop_event_) ResetEvent(stop_event_);
     if (resume_event_) SetEvent(resume_event_);
     if (!worker_.joinable()) worker_ = std::thread([this] { loop(); });
@@ -163,6 +179,7 @@ void MsPinyinProvider::start() {
 void MsPinyinProvider::stop() {
     if (!running_.exchange(false)) return;
     if (stop_event_) SetEvent(stop_event_);
+    publishEmpty();
     // 零阻塞：只切换信号，常驻后台线程立即进入暂停等待，不 join
 }
 
@@ -184,6 +201,9 @@ void MsPinyinProvider::loop() {
         if (!running_.load()) {
             if (WaitForSingleObject(resume_event_, INFINITE) != WAIT_OBJECT_0) break;
             ResetEvent(resume_event_);
+            empty_gate_.reset();
+            last_clear_epoch_ = monitor_.clearEpoch();
+            had_items = false;
             continue;
         }
         const bool active = monitor_.active(3.0);
@@ -195,7 +215,17 @@ void MsPinyinProvider::loop() {
                 try { ok = readMspyCandidates(uia.get(), items); } catch (...) { ok = false; }
             }
             if (!running_.load()) continue;
-            if (ok && !items.empty()) {
+
+            // 用户按空格/回车/Esc/数字选词 = 确定性结束；UIA 读空 = 可能只是瞬时重建
+            const uint64_t epoch = monitor_.clearEpoch();
+            const bool session_ended = epoch != last_clear_epoch_;
+            last_clear_epoch_ = epoch;
+
+            if (!session_ended && ok && !items.empty()) {
+                if (!had_items) {
+                    log(L"[provider] candidates visible n=" + std::to_wstring(items.size()));
+                }
+                empty_gate_.onItemsRead();
                 had_items = true;
                 std::lock_guard<std::mutex> lk(mu_);
                 CandidateSnapshot s;
@@ -205,17 +235,25 @@ void MsPinyinProvider::loop() {
                 s.candidates = std::move(items);
                 latest_ = std::move(s);
             } else {
-                if (had_items) {
+                const bool confirmed = session_ended || empty_gate_.onEmptyRead();
+                if (confirmed) {
+                    log(L"[provider] candidate session closed (session_ended=" +
+                        std::wstring(session_ended ? L"1" : L"0") + L")");
                     had_items = false;
                     monitor_.clear();
+                    last_clear_epoch_ = monitor_.clearEpoch();
+                    empty_gate_.reset();
+                    publishEmpty();
+                } else {
+                    // 瞬时读空：保持上一帧快照，防止等待 3s 后翻译被刷掉
+                    log(L"[provider] transient UIA empty (streak=" +
+                        std::to_wstring(empty_gate_.streak()) + L")");
                 }
-                std::lock_guard<std::mutex> lk(mu_);
-                latest_ = CandidateSnapshot{};
             }
-            if (WaitForSingleObject(stop_event_, active ? 120 : 500) == WAIT_OBJECT_0) continue;
+            if (WaitForSingleObject(stop_event_, active ? 120 : 300) == WAIT_OBJECT_0) continue;
         } else {
             if (monitor_.stale(1.5)) monitor_.clear();
-            if (WaitForSingleObject(stop_event_, 500) == WAIT_OBJECT_0) continue;
+            if (WaitForSingleObject(stop_event_, 300) == WAIT_OBJECT_0) continue;
         }
     }
     CoUninitialize();

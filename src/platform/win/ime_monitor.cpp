@@ -67,6 +67,7 @@ bool ImeMonitor::stale(double seconds) const {
 void ImeMonitor::clear() {
     std::lock_guard<std::mutex> lk(mu_);
     typed_.clear();
+    clear_epoch_.fetch_add(1);
 }
 
 LRESULT CALLBACK ImeMonitor::hookProc(int nCode, WPARAM wp, LPARAM lp) {
@@ -94,6 +95,7 @@ LRESULT CALLBACK ImeMonitor::hookProc(int nCode, WPARAM wp, LPARAM lp) {
         } else if (vk == VK_SPACE || vk == VK_RETURN || vk == VK_ESCAPE ||
                    (vk >= '0' && vk <= '9')) {
             self->typed_.clear();
+            self->clear_epoch_.fetch_add(1);
             if (mode == 2 && self->on_clear_) self->on_clear_();
         }
         self->last_key_time_ = nowSeconds();

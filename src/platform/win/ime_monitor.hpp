@@ -28,6 +28,9 @@ public:
     bool active(double window = 2.0) const;
     bool stale(double seconds = 1.5) const;
     void clear();
+    // 每次输入串被清空（提交/取消/外部清理）递增，供 Provider 区分
+    // 「UIA 瞬时读空」与「用户已结束本轮输入」
+    uint64_t clearEpoch() const noexcept { return clear_epoch_.load(); }
 
 private:
     static LRESULT CALLBACK hookProc(int nCode, WPARAM wp, LPARAM lp);
@@ -41,6 +44,7 @@ private:
     HHOOK hook_ = nullptr;
     std::thread worker_;
     std::atomic<bool> running_{false};
+    std::atomic<uint64_t> clear_epoch_{0};
 
     mutable std::mutex mu_;
     std::wstring typed_;

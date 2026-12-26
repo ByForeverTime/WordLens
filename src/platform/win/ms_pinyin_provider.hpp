@@ -1,12 +1,14 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <thread>
 
 #include <uiautomation.h>
 
 #include "../../core/ime_adapter.hpp"
+#include "../../core/ui_stability.hpp"
 #include "ime_monitor.hpp"
 
 namespace wordlens::platform::win {
@@ -15,7 +17,8 @@ namespace wordlens::platform::win {
 // 实现 ICandidateProvider 契约；poll() 非阻塞返回最新快照。
 class MsPinyinProvider : public ICandidateProvider {
 public:
-    explicit MsPinyinProvider(ImeMonitor& monitor);
+    using LogFn = std::function<void(const std::wstring&)>;
+    explicit MsPinyinProvider(ImeMonitor& monitor, LogFn logger = nullptr);
     ~MsPinyinProvider() override;
 
     ProviderInfo info() const override;
@@ -31,10 +34,16 @@ private:
     HANDLE stop_event_ = nullptr;   // 有信号 = 请求暂停/停止
     HANDLE resume_event_ = nullptr; // 有信号 = 请求恢复运行
     std::atomic<bool> running_{false};
+    LogFn logger_;
     uint64_t revision_ = 0;
+    uint64_t last_clear_epoch_ = 0;
+    EmptyReadGate empty_gate_{4};
     mutable std::mutex mu_;
     CandidateSnapshot latest_;
     std::thread worker_;
+
+    void log(const std::wstring& msg) const;
+    void publishEmpty();
 };
 
 } // namespace wordlens::platform::win

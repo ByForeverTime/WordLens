@@ -25,6 +25,23 @@ private:
     CandidateSnapshot display_;
 };
 
+// UIA 偶发读空保护：只有连续多次读空才确认候选窗真的关闭。
+// 用户按空格/回车/Esc/数字选词属于确定性结束，应立即确认，避免残留旧释义。
+class EmptyReadGate {
+public:
+    explicit EmptyReadGate(size_t confirm_misses = 4);
+
+    bool onEmptyRead();     // true = 确认候选已消失
+    void onItemsRead();     // 读到候选，重置读空计数
+    bool onSessionEnd();    // 用户提交/取消，立即确认
+    void reset() noexcept;
+    size_t streak() const noexcept { return streak_; }
+
+private:
+    size_t confirm_misses_;
+    size_t streak_ = 0;
+};
+
 enum class ProviderAction { None, Start, Stop };
 
 // 根据 (enabled, mode) 计算期望的 Provider 运行状态，保证幂等、不重复启停。

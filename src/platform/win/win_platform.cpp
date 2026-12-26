@@ -198,7 +198,8 @@ bool WinPlatform::isSystemDark() const {
 }
 
 std::unique_ptr<ICandidateProvider> WinPlatform::createCandidateProvider() {
-    return std::make_unique<MsPinyinProvider>(monitor_);
+    return std::make_unique<MsPinyinProvider>(
+        monitor_, [this](const std::wstring& msg) { logDiag(msg); });
 }
 
 void WinPlatform::startInputMonitor(std::function<void(wchar_t)> on_letter,

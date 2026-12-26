@@ -40,6 +40,23 @@ void SnapshotStabilizer::reset() {
     display_ = CandidateSnapshot{};
 }
 
+EmptyReadGate::EmptyReadGate(size_t confirm_misses)
+    : confirm_misses_(std::max<size_t>(1, confirm_misses)) {}
+
+bool EmptyReadGate::onEmptyRead() {
+    if (streak_ < confirm_misses_) ++streak_;
+    return streak_ >= confirm_misses_;
+}
+
+void EmptyReadGate::onItemsRead() { streak_ = 0; }
+
+bool EmptyReadGate::onSessionEnd() {
+    streak_ = confirm_misses_;
+    return true;
+}
+
+void EmptyReadGate::reset() noexcept { streak_ = 0; }
+
 ProviderAction ProviderLifecycle::sync(bool enabled, Mode mode) {
     const bool desired = enabled && mode == Mode::Ime;
     if (desired == running_) return ProviderAction::None;
