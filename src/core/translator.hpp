@@ -8,6 +8,7 @@
 
 #include "dictionary.hpp"
 #include "types.hpp"
+#include "wordbook.hpp"
 
 namespace cijing {
 
@@ -40,7 +41,11 @@ private:
 
 class Translator {
 public:
-    explicit Translator(const LocalDictionary& dict) : dict_(dict) {}
+    explicit Translator(const LocalDictionary& dict, const UserWordbook* wordbook = nullptr)
+        : dict_(dict), wordbook_(wordbook) {}
+
+    // 用户单词本（最高优先级，命中后不查本地词典、不触发外部请求）
+    void setWordbook(const UserWordbook* wordbook) noexcept { wordbook_ = wordbook; }
 
     // 注册外部翻译后端，按注册顺序在本地未命中时兜底
     void addBackend(std::shared_ptr<IDictionaryBackend> backend);
@@ -56,6 +61,7 @@ private:
     std::vector<DisplayRow> lookupWithBackends(const std::wstring& query, Direction dir,
                                                size_t limit) const;
     const LocalDictionary& dict_;
+    const UserWordbook* wordbook_ = nullptr;
     std::vector<std::shared_ptr<IDictionaryBackend>> backends_;
 };
 

@@ -58,6 +58,7 @@
     <span class="tag">F11 开关 / F12 模式二选一</span>
     <span class="tag">ICandidateProvider 插件化</span>
     <span class="tag">IDictionaryBackend 外部翻译</span>
+    <span class="tag">用户单词本 ★ 最高优先级</span>
     <span class="tag a">OCR 兜底 = TODO (P2)</span>
   </div>
 </header>
@@ -151,12 +152,15 @@
 
   <rect x="20" y="350" width="455" height="104" rx="10" fill="#eefaf7" stroke="#a7e2d8"/>
   <text x="40" y="374" font-size="13" font-weight="600" fill="#0f766e">翻译层 IDictionaryBackend</text>
-  <rect x="40" y="386" width="200" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
-  <text x="140" y="409" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">LocalDictionary（默认）</text>
-  <text x="140" y="429" text-anchor="middle" font-size="11" fill="#5b6778">CC-CEDICT + ECDICT + 前缀索引</text>
-  <rect x="255" y="386" width="200" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
-  <text x="355" y="409" text-anchor="middle" font-size="12" font-weight="600" fill="#1b2330">Translator 渲染调度</text>
-  <text x="355" y="429" text-anchor="middle" font-size="11" fill="#5b6778">模式判定 · revision 校验</text>
+  <rect x="40" y="386" width="135" height="56" rx="6" fill="#eff5ff" stroke="#93b8fb"/>
+  <text x="107" y="409" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1d4ed8">UserWordbook ★</text>
+  <text x="107" y="429" text-anchor="middle" font-size="10.5" fill="#3b64a8">最高优先级 · 默认空</text>
+  <rect x="185" y="386" width="135" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="252" y="409" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1b2330">LocalDictionary</text>
+  <text x="252" y="429" text-anchor="middle" font-size="10.5" fill="#5b6778">CC-CEDICT + ECDICT</text>
+  <rect x="330" y="386" width="125" height="56" rx="6" fill="#ffffff" stroke="#c9ede7"/>
+  <text x="392" y="409" text-anchor="middle" font-size="11.5" font-weight="600" fill="#1b2330">Translator</text>
+  <text x="392" y="429" text-anchor="middle" font-size="10.5" fill="#5b6778">优先级链 · 命中短路</text>
 
   <rect x="490" y="350" width="450" height="104" rx="10" fill="#eefaf7" stroke="#a7e2d8"/>
   <text x="510" y="374" font-size="13" font-weight="600" fill="#0f766e">外部翻译实现（可扩展 · 默认关闭）</text>
@@ -217,8 +221,10 @@ class IDictionaryBackend {
 
 <h2>4. 翻译能力分层</h2>
 <div class="card">
+<p>查询顺序固定：<span class="k-blue">用户单词本（L-1）</span> → L0 → L1 → L2 → L3。单词本命中即短路，不查本地词典、不触发任何外部请求。</p>
 <table>
   <tr><th>层级</th><th>手段</th><th>延迟</th><th>默认</th><th>说明</th></tr>
+  <tr><td class="k-blue">L-1</td><td>用户单词本</td><td>&lt; 0.1 ms</td><td>开启（默认空）</td><td>用户自定义生僻词/领域词/不想发外部请求的词；命中即短路，标签 ★</td></tr>
   <tr><td class="k-blue">L0</td><td>本地精确词典</td><td>&lt; 2 ms</td><td>开启</td><td>CC-CEDICT 中→英、ECDICT 英→中，纯本地哈希查表</td></tr>
   <tr><td class="k-blue">L1</td><td>本地增强</td><td>&lt; 10 ms</td><td>开启</td><td>词形还原（shipping→ship）、规范英文词表前缀索引与词频排序、用户词库</td></tr>
   <tr><td class="k-teal">L2</td><td>外部 HTTP 翻译</td><td>200–800 ms</td><td>关闭</td><td>仅未命中词条，350 ms 防抖 + 缓存 + revision 校验 + 数据最小化</td></tr>
@@ -229,7 +235,7 @@ class IDictionaryBackend {
 
 <h2>5. 当前实现范围与 TODO</h2>
 <div class="card">
-<p><span class="k-blue">已完成</span>：设计文档、目录与必要事项清单、C++17 核心状态机 / 本地词典 / 翻译调度与外部后端接口 / 输入法适配接口、零第三方单元测试。</p>
+<p><span class="k-blue">已完成</span>：设计文档、目录与必要事项清单、C++17 核心状态机 / 用户单词本（最高优先级）/ 本地词典 / 翻译调度与外部后端接口 / 输入法适配接口、零第三方单元测试（110 项断言全部通过）。</p>
 <p><span class="k-amber">TODO (P2)</span>：OCR 兜底（仅当 UIA 等拿不到输入法内容时启用）、Win32 应用层（热键/托盘/UIA/面板）、高 DPI、UIPI、在线后端示例。</p>
 <p><span class="k-teal">TODO (P3)</span>：进程外插件协议与 manifest、第三方输入法插件、外部大模型后端示例、跟随模式 / TTS / 用户词库。</p>
 </div>

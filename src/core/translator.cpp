@@ -85,6 +85,15 @@ std::vector<DisplayRow> Translator::renderIme(const CandidateSnapshot& snap,
         const Direction dir = containsCjk(word) ? Direction::ZhToEn : Direction::EnToZh;
         if (dir == Direction::EnToZh && !isAsciiAlphaWord(word)) continue;
 
+        // 最高优先级：用户单词本命中即短路，不查本地词典、不触发任何外部请求
+        if (wordbook_) {
+            WordbookEntry wb;
+            if (wordbook_->lookup(dir, word, wb)) {
+                rows.push_back(DisplayRow{word, wb.gloss, L"★"});
+                continue;
+            }
+        }
+
         if (dir == Direction::ZhToEn) {
             auto defs = dict_.lookupZhToEn(word, 3);
             if (!defs.empty()) {
@@ -110,8 +119,16 @@ std::vector<DisplayRow> Translator::renderIme(const CandidateSnapshot& snap,
 std::vector<DisplayRow> Translator::renderPrefix(const std::wstring& letters,
                                                  size_t max_rows) const {
     std::vector<DisplayRow> rows;
+    // 用户单词本中的英文词条优先展示
+    if (wordbook_) {
+        for (const auto& e : wordbook_->prefixLookup(letters, max_rows)) {
+            rows.push_back(DisplayRow{e.word, e.gloss, L"★"});
+        }
+    }
     const auto words = dict_.prefixLookup(letters, max_rows);
     for (const auto& w : words) {
+        if (rows.size() >= max_rows) break;
+        if (wordbook_ && wordbook_->contains(Direction::EnToZh, w.text)) continue;
         const auto defs = dict_.lookupEnToZh(w.text, 2);
         const std::wstring gloss = defs.empty()
             ? L"—"

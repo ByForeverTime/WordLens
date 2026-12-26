@@ -15,6 +15,7 @@ add_library(cijing_core STATIC
     src/core/state_machine.cpp
     src/core/dictionary.cpp
     src/core/translator.cpp
+    src/core/wordbook.cpp
 )
 target_include_directories(cijing_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 
@@ -24,6 +25,7 @@ add_executable(cijing_tests
     tests/test_state_machine.cpp
     tests/test_dictionary.cpp
     tests/test_translator.cpp
+    tests/test_wordbook.cpp
 )
 target_link_libraries(cijing_tests PRIVATE cijing_core)
 add_test(NAME cijing_unit_tests COMMAND cijing_tests)
