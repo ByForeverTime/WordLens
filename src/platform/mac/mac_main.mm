@@ -3,6 +3,7 @@
 #include "app_runtime.hpp"
 #include "ime/provider.hpp"
 #include "mac_overlay.hpp"
+#include "mac_settings.hpp"
 
 using namespace wordlens;
 using namespace wordlens::platform;
@@ -17,52 +18,6 @@ namespace fs = std::filesystem;
 @end
 
 namespace {
-void editSettings(app::AppRuntime& runtime, const fs::path& data) {
-    auto& s = runtime.mutableSettings();
-    NSAlert* dialog = [NSAlert new];
-    dialog.messageText = @"词镜 · 面板设置";
-    [dialog addButtonWithTitle:@"保存"];
-    [dialog addButtonWithTitle:@"取消"];
-    NSView* form = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 300, 220)];
-    auto choice = [&](NSString* title, int y, NSArray<NSString*>* values, int selected) {
-        NSTextField* label = [NSTextField labelWithString:title];
-        label.frame = NSMakeRect(0, y + 3, 90, 22);
-        [form addSubview:label];
-        NSPopUpButton* menu = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(95, y, 200, 28) pullsDown:NO];
-        [menu addItemsWithTitles:values];
-        [menu selectItemAtIndex:selected];
-        [form addSubview:menu];
-        return menu;
-    };
-    auto theme = choice(@"外观", 185, @[@"浅色", @"深色", @"跟随系统"], int(s.theme));
-    auto layout = choice(@"候选布局", 149, @[@"单行", @"双行"], int(s.layout));
-    auto font = choice(@"字号", 113, @[@"14", @"15", @"17"], s.zh_font_pt == 14 ? 0 : s.zh_font_pt == 17 ? 2 : 1);
-    auto option = [&](NSString* title, int y, bool enabled) {
-        NSButton* check = [NSButton checkboxWithTitle:title target:nil action:nil];
-        check.frame = NSMakeRect(0, y, 295, 24);
-        check.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
-        [form addSubview:check];
-        return check;
-    };
-    auto numbers = option(@"显示候选序号", 78, s.show_numbers);
-    auto copy = option(@"点击候选行复制释义", 47, s.click_to_copy);
-    auto transparent = option(@"半透明背景", 16, s.transparent);
-    dialog.accessoryView = form;
-    if ([dialog runModal] != NSAlertFirstButtonReturn) return;
-    s.theme = ThemePreference(theme.indexOfSelectedItem);
-    s.layout = LayoutMode(layout.indexOfSelectedItem);
-    s.zh_font_pt = int(font.titleOfSelectedItem.intValue);
-    s.show_numbers = numbers.state == NSControlStateValueOn;
-    s.click_to_copy = copy.state == NSControlStateValueOn;
-    s.transparent = transparent.state == NSControlStateValueOn;
-    runtime.applySettings(data);
-    if (!saveSettings(data / "settings.json", s)) {
-        NSAlert* warning = [NSAlert new];
-        warning.messageText = @"面板设置已应用，但无法写入数据目录";
-        [warning runModal];
-    }
-}
-
 NSString* ns(const std::wstring& text) {
     return [[NSString alloc] initWithBytes:text.data() length:text.size() * sizeof(wchar_t)
                                  encoding:NSUTF32LittleEndianStringEncoding];
@@ -109,6 +64,31 @@ public:
             if (key) UnregisterEventHotKey(key);
             key = nullptr;
         }
+    }
+    bool bindKeys(const UiSettings& s) {
+        unregisterHotkeys();
+        bool first = registerHotkey(s.toggle_key, 0);
+        bool second = registerHotkey(s.mode_key, 1);
+        return first && second;
+    }
+    void editSettings() {
+        auto& current = runtime->mutableSettings();
+        auto draft = current;
+        if (!macos::settings::edit(draft)) return;
+        bool changed = formatHotkey(current.toggle_key) != formatHotkey(draft.toggle_key) ||
+                       formatHotkey(current.mode_key) != formatHotkey(draft.mode_key);
+        if (changed && !bindKeys(draft)) {
+            bindKeys(current);
+            showNotice(L"热键被占用，未保存更改。请尝试增加 Ctrl、Option 或 Shift。");
+            return;
+        }
+        if (!saveSettings(data / "settings.json", draft)) {
+            if (changed) bindKeys(current);
+            showNotice(L"无法写入设置，请检查数据目录权限。");
+            return;
+        }
+        current = draft;
+        runtime->applySettings(data);
     }
     void perform(NSInteger action) {
         switch (action) {
@@ -218,7 +198,7 @@ int main() {
         auto view = macos::makeOverlay();
         app::AppRuntime runtime(*view, services, settings);
         services.runtime = &runtime;
-        runtime.setSettingsCallback([&] { editSettings(runtime, services.data); });
+        runtime.setSettingsCallback([&] { services.editSettings(); });
         runtime.init(services.data, dict);
         auto* overlay = view.get();
         auto* svc = &services;
