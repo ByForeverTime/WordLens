@@ -1,28 +1,21 @@
 # WordLens（词镜）
 
-Windows 上**零注入、离线优先**的双模式输入辅助工具：打字时在候选栏旁直接看到中英互译；不打字时按英文前缀查常见单词与中文释义。
+WordLens 是 Windows 和 macOS 上的离线输入辅助工具。输入拼音时，悬浮面板按候选顺序显示翻译；切换到英文前缀模式后，输入 `spin` 就能查看常见补全和中文释义。
 
 - **零注入**：不注入目标进程、不改写输入法、不吞键、不模拟上屏
-- **C++17 · 零第三方库**：核心主路径仅依赖 Windows SDK
+- **共享 C++17 核心**：Windows 使用 Win32 与 UI Automation，macOS 使用 AppKit 与辅助功能 API（AX），无需第三方运行库
 - **离线优先**：本地词典即时查询，用户单词本最高优先级，外部翻译默认关闭
 
 ## 支持情况
 
-### 平台
-
-| 平台 | 状态 | 说明 |
-|---|---|---|
-| Windows 10/11 x64 | ✅ | 正式应用 `WordLens.exe`、便携版打包、234 项单元测试 |
-| macOS | 开发版 | 原生菜单栏与悬浮面板，搜狗候选翻译待真机联调，苹果拼音暂不支持 |
-| Linux | ⬜ | 未规划 |
-
-### 输入法（Windows）
-
-| 输入法 / 来源 | 模式一（候选翻译） | 状态 | 读取方式 |
+| 平台 | 模式一：候选翻译 | 模式二：英文前缀 | 应用入口 |
 |---|---|---|---|
-| 微软拼音（Windows 自带） | ✅ | ✅ 已实现 | UIA 零注入，已实测 |
-| 搜狗 / 百度 / QQ / Rime 等其他输入法 | ⬜ | ⬜ 未实现（可通过 `ICandidateProvider` 接入；OCR 兜底 TODO） | 插件适配 |
-| 英文前缀（模式二） | ✅ 不依赖输入法候选 | ✅ 已实现 | 全局键盘钩子 + 本地词频索引 |
+| Windows 10/11 x64 | 微软拼音已实测；搜狗等第三方输入法尚未接入 | 已实现 | `WordLens.exe`，系统托盘 |
+| macOS 开发版 | 已接入搜狗拼音，候选稳定性仍在验证；**暂不支持苹果自带拼音** | 已实现，系统安全输入期间暂停 | `WordLens.app`，菜单栏图标 |
+
+模式二不依赖输入法候选。其他输入法需要分别适配，Linux 暂未规划。
+
+## 快速开始
 
 ### macOS 开发版
 
@@ -34,30 +27,26 @@ open build-mac/WordLens.app
 ./package_mac.sh             # 独立构建并生成 dist/WordLens-macOS-<架构>.zip
 ```
 
-在菜单栏「词镜 → 辅助功能授权」给应用本身授权（终端的权限不等同于应用权限）。切换搜狗拼音，输入 `shipin`，核对候选顺序、翻页和取消。菜单栏也能切换模式、显示隐藏的面板、调整设置或退出。数据保存在 `~/Library/Application Support/WordLens/`。英文前缀模式仅在启用时监听输入，系统安全输入期间暂停。
+点击菜单栏的词镜图标，选择「辅助功能授权…」，授权 **WordLens 本身**。在备忘录里切到搜狗拼音，输入 `shipin`，先不要上屏，对照候选栏看翻译。若一直等待或翻译闪烁，见[使用与发布指南](documents/使用与发布指南.md)。Mac ZIP 仅作本地测试，未经 Apple 公证。
 
-适配按平台分开：Windows 保留 `src/platform/win/ms_pinyin_provider.cpp`；Mac 的 `src/platform/mac/ime/` 中，`provider.mm` 负责调度，`sogou.mm` 读取搜狗 AX，`parser.cpp` 识别输入源和解析候选，`apple_pinyin.cpp` 暂时返回空快照。新增输入法时在各平台实现自己的读取器，只共享 `ICandidateProvider` 和 `CandidateSnapshot` 契约。
+### Windows
 
-待办：macOS 26.6.2 的简体拼音 `com.apple.inputmethod.SCIM.ITABC` 可以识别，但探针未匹配到可读候选窗口。后续用 `mac_ime_probe --discover` 和 `--tree` 分别核对宿主与节点，不能据此判定系统禁用 AX。未适配时不预测候选，也不读取前台文档。
+需要 Visual Studio 2022/2026（含「使用 C++ 的桌面开发」与 Windows SDK 10）和 CMake。开发运行前将 `cedict.txt` 与 `ecdict.csv` 放入 `dict/`，打包脚本可下载缺失词典。
+
+```bat
+.\build_win.bat              :: 编译并运行单元测试
+.\build\WordLens.exe         :: 运行正式应用
+.\package_win.bat            :: 生成 dist\WordLens-Windows-x64.zip
+```
 
 ## 核心用法
 
-- **F11**（默认，可自定义）：总开关，关闭缩到右下角托盘并停止功能；输入中途按 F11 立即补读当前候选。
+- **F11**（默认，可自定义）：启用或停用。Mac 键盘可能需要同时按 `fn`，也可以用菜单栏操作。
 - **F12**（默认，可自定义）：模式一 / 模式二切换，严格二选一，无自动判定。
   - **模式一**：读输入法候选栏 → `视频 → video`、`ship → [/ʃɪp/] 船; 舰`
   - **模式二**：输入 `spin` → `spin → 旋转`、`spine → 脊柱`、`spindle → 纺锤`（不依赖输入法）
 - **翻译优先级**：`用户单词本 ★（默认空，命中即短路）→ CC-CEDICT / ECDICT → 本地增强 → 外部 HTTP / 大模型（默认关闭，IDictionaryBackend 可扩展）`
-- 顶栏 `×` 仅隐藏面板；彻底退出在托盘右键菜单。
-
-## 快速开始
-
-```bat
-.\build_win.bat                  :: 构建并运行单元测试（结束后按任意键关闭）
-.\build\WordLens.exe         :: 运行正式应用
-.\package_win.bat            :: 编译、测试并生成 Windows 便携包
-```
-
-需要 Windows 10/11 x64、Visual Studio 2022/2026（含「使用 C++ 的桌面开发」与 Windows SDK 10）+ CMake，无需第三方库；将词典放入 `dict/` 即可离线使用。
+- 顶栏 `×` 仅隐藏面板，不停用。恢复显示或彻底退出请使用 Windows 托盘菜单或 Mac 菜单栏图标。
 
 ## 扩展
 
@@ -72,7 +61,8 @@ open build-mac/WordLens.app
 - [设计文档](documents/设计文档.md) — 约束、技术选型、接口与里程碑
 - [架构文档](documents/架构文档.html) — 可视化状态机与分层架构
 - [Win端流程图](documents/Win端流程图.html) — Windows 端端到端运行流程
-- [UI设计文档](documents/UI设计文档.md) — 面板规格、主题、交互与跨平台预留
+- [Mac端流程图](documents/Mac端流程图.html) — 搜狗采集、英文前缀和面板刷新
+- [UI设计文档](documents/UI设计文档.md) — 面板规格、主题、交互与平台差异
 - [目录介绍](documents/目录介绍.md) — 目录职责与构建/扩展细节
 - [必要事项清单](TODO.md) — 长期约束与待办
 
