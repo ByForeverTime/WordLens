@@ -13,16 +13,33 @@ Windows 上**零注入、离线优先**的双模式输入辅助工具：打字�
 | 平台 | 状态 | 说明 |
 |---|---|---|
 | Windows 10/11 x64 | ✅ | 正式应用 `WordLens.exe`、便携版打包、234 项单元测试 |
-| macOS | ⬜ | `platform.hpp` / `core` / `app` 已预留，平台层未实现 |
+| macOS | 开发版 | 原生菜单栏与悬浮面板，搜狗候选翻译待真机联调，苹果拼音暂不支持 |
 | Linux | ⬜ | 未规划 |
 
-### 输入法
+### 输入法（Windows）
 
 | 输入法 / 来源 | 模式一（候选翻译） | 状态 | 读取方式 |
 |---|---|---|---|
 | 微软拼音（Windows 自带） | ✅ | ✅ 已实现 | UIA 零注入，已实测 |
 | 搜狗 / 百度 / QQ / Rime 等其他输入法 | ⬜ | ⬜ 未实现（可通过 `ICandidateProvider` 接入；OCR 兜底 TODO） | 插件适配 |
 | 英文前缀（模式二） | ✅ 不依赖输入法候选 | ✅ 已实现 | 全局键盘钩子 + 本地词频索引 |
+
+### macOS 开发版
+
+准备 `dict/cedict.txt` 与 `dict/ecdict.csv` 后执行：
+
+```sh
+cmake -S . -B build-mac -DCMAKE_BUILD_TYPE=Release
+cmake --build build-mac -j 4
+ctest --test-dir build-mac --output-on-failure
+open build-mac/WordLens.app
+```
+
+在菜单栏「词镜 → 辅助功能授权」给应用本身授权（终端的权限不等同于应用权限）。切换搜狗拼音，输入 `shipin`，核对候选顺序、翻页和取消。菜单栏也能切换模式、显示隐藏的面板、调整设置或退出。数据保存在 `~/Library/Application Support/WordLens/`。英文前缀模式仅在启用时监听输入，系统安全输入期间暂停。
+
+适配按平台分开：Windows 保留 `src/platform/win/ms_pinyin_provider.cpp`；Mac 的 `src/platform/mac/ime/` 中，`provider.mm` 负责调度，`sogou.mm` 读取搜狗 AX，`parser.cpp` 识别输入源和解析候选，`apple_pinyin.cpp` 暂时返回空快照。新增输入法时在各平台实现自己的读取器，只共享 `ICandidateProvider` 和 `CandidateSnapshot` 契约。
+
+待办：macOS 26.6.2 的简体拼音 `com.apple.inputmethod.SCIM.ITABC` 可以识别，但探针未匹配到可读候选窗口。后续用 `mac_ime_probe --discover` 和 `--tree` 分别核对宿主与节点，不能据此判定系统禁用 AX。未适配时不预测候选，也不读取前台文档。
 
 ## 核心用法
 
