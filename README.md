@@ -82,7 +82,7 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 powershell -ExecutionPolicy Bypass -File .\tools\package_release.ps1
 ```
 
-脚本会：下载缺失词典（`tools/fetch_dict.ps1`）→ 以 `/MT` 构建 Release → 运行单元测试 → 生成 `dist\WordLens-Windows-x64.zip`。脚本自动探测 `cmake.exe` 与最新 Visual Studio 生成器，无需手动打开开发者命令环境；**构建中间目录放在工程下 `build-release\release_<时间戳>_<PID>`，最终 zip 放在工程下 `dist\WordLens-Windows-x64.zip`**（两者均已被 `.gitignore` 忽略）。每次使用唯一目录做干净构建且不删除任何目录，避免旧 `.obj/.lib` 混用（`LNK2001`）以及删除被占用目录导致的 `cl.exe` 退出码 5 / `MSB8066`；若工程路径移到中文目录，构建目录会自动回退到 `%LOCALAPPDATA%\WordLensBuild\`（规避 MSVC `LNK1201`）。旧构建目录可自行在 `build-release\` 清理。
+脚本会：下载缺失词典（`tools/fetch_dict.ps1`）→ 以 `/MT` 构建 Release → 运行单元测试 → 生成 `dist\WordLens-Windows-x64.zip`。脚本自动探测 `cmake.exe` 与最新 Visual Studio 生成器，无需手动打开开发者命令环境；**构建中间目录放在工程下 `build-release\release_<时间戳>_<PID>`，最终 zip 放在工程下 `dist\WordLens-Windows-x64.zip`**（两者均已被 `.gitignore` 忽略）。每次使用唯一目录做干净构建且不删除任何目录，避免旧 `.obj/.lib` 混用（`LNK2001`）以及删除被占用目录导致的 `cl.exe` 退出码 5 / `MSB8066`；若工程路径移到中文目录，构建目录会自动回退到 `%LOCALAPPDATA%\WordLensBuild\`（规避 MSVC `LNK1201`）。编译采用串行（`/m:1`）并在失败时自动换新目录重试最多 3 次，以规避杀软/Windows 搜索索引器对 `cl.exe` 的瞬时拦截；若持续报 `cl.exe` 退出码 5，可将工程目录加入 Windows 安全中心排除项。旧构建目录可自行在 `build-release\` 清理。
 
 首次开源到 GitHub：
 

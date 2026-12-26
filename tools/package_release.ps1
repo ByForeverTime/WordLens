@@ -57,25 +57,47 @@ try {
     }
 
     if (-not $SkipBuild) {
-        # Default runs use a fresh unique directory, so no stale obj/lib can be reused.
-        # No recursive delete: deleting a locked build dir caused cl.exe exit code 5.
         # Prefer the x64 cl.exe directory so x86 nmake.exe never leaks into PATH.
         $cl = Get-Command cl.exe -ErrorAction SilentlyContinue
         if ($cl) { $env:PATH = (Split-Path $cl.Source) + ";" + $env:PATH }
         $CMAKE = Find-Cmake
         $CTEST = Join-Path (Split-Path $CMAKE) "ctest.exe"
-        $cache = Join-Path $BuildDir "CMakeCache.txt"
-        if (-not (Test-Path $cache)) {
-            # Auto-select the newest installed Visual Studio generator.
-            # CMAKE_SUPPRESS_REGENERATION disables ZERO_CHECK re-generation during build
-            # (release builds are always clean, so no automatic reconfigure is needed).
-            & $CMAKE -S $root -B $BuildDir -A x64 "-DCMAKE_SUPPRESS_REGENERATION=ON"
-            if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+
+        # cl.exe exit code 5 (ERROR_ACCESS_DENIED) can happen transiently when
+        # antivirus / Windows Search Indexer locks freshly created files.
+        # Build serially (/m:1) and retry with a fresh directory (never delete anything).
+        $defaultBuildDir = -not $PSBoundParameters.ContainsKey('BuildDir')
+        $maxAttempts = 3
+        for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+            if ($attempt -gt 1) {
+                Start-Sleep -Seconds 2
+                if ($defaultBuildDir) {
+                    $stamp = (Get-Date -Format "yyyyMMdd_HHmmss") + "_" + $PID + "_r" + $attempt
+                    $name = "release_" + $stamp
+                    if ($root -cmatch '^[\x00-\x7F]*$') {
+                        $BuildDir = Join-Path $root ("build-release\" + $name)
+                    } else {
+                        $BuildDir = Join-Path $env:LOCALAPPDATA ("WordLensBuild\" + $name)
+                    }
+                }
+                Write-Output "[package] retry $attempt/$maxAttempts with fresh build dir: $BuildDir"
+            }
+            $cache = Join-Path $BuildDir "CMakeCache.txt"
+            if (-not (Test-Path $cache)) {
+                # Auto-select the newest installed Visual Studio generator.
+                # CMAKE_SUPPRESS_REGENERATION disables ZERO_CHECK re-generation during build.
+                & $CMAKE -S $root -B $BuildDir -A x64 "-DCMAKE_SUPPRESS_REGENERATION=ON"
+                if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+            }
+            & $CMAKE --build $BuildDir --config $Config -- /m:1
+            if ($LASTEXITCODE -ne 0) {
+                if ($attempt -lt $maxAttempts) { continue }
+                throw "CMake build failed after $maxAttempts attempts. If cl.exe exit code 5 persists, add this project folder to Windows Security exclusions and retry."
+            }
+            & $CTEST --test-dir $BuildDir -C $Config --output-on-failure
+            if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
+            break
         }
-        & $CMAKE --build $BuildDir --config $Config --parallel
-        if ($LASTEXITCODE -ne 0) { throw "CMake build failed" }
-        & $CTEST --test-dir $BuildDir -C $Config --output-on-failure
-        if ($LASTEXITCODE -ne 0) { throw "Unit tests failed" }
     }
 
     # Visual Studio multi-config uses <BuildDir>/<Config>/, NMake single-config uses <BuildDir>/
