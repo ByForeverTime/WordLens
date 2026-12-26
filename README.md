@@ -54,7 +54,7 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 .\build.bat
 ```
 
-脚本会自动探测 MSVC / Windows SDK 环境，构建到仓库下的 `.\build`（已被 `.gitignore` 忽略，不提交到 git；可通过环境变量 `BUILD_DIR` 覆盖），并运行单元测试。
+脚本会自动探测 MSVC / Windows SDK 环境，构建到仓库下的 `.\build`（已被 `.gitignore` 忽略，不提交到 git；可通过环境变量 `BUILD_DIR` 覆盖），并运行单元测试。执行结束后会暂停等待按任意键关闭窗口（设置环境变量 `BUILD_NO_PAUSE=1` 可跳过暂停）。
 
 ### 1. 验证输入法候选链路（当前可用）
 

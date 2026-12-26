@@ -24,8 +24,14 @@ set "CMAKE_MT=%SDK%\bin\%SDKVER%\x64\mt.exe"
 if not defined BUILD_DIR set "BUILD_DIR=%~dp0build"
 
 rem "%~dp0" ends with a backslash which escapes the closing quote; append "." to avoid it
-cmake -S "%~dp0." -B "%BUILD_DIR%" -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release || exit /b 1
-cmake --build "%BUILD_DIR%" || exit /b 1
-ctest --test-dir "%BUILD_DIR%" --output-on-failure || exit /b 1
+cmake -S "%~dp0." -B "%BUILD_DIR%" -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release || goto :failed
+cmake --build "%BUILD_DIR%" || goto :failed
+ctest --test-dir "%BUILD_DIR%" --output-on-failure || goto :failed
 echo [wordlens] outputs in %BUILD_DIR%
-endlocal
+if not defined BUILD_NO_PAUSE pause
+exit /b 0
+
+:failed
+echo [wordlens] Build failed.
+if not defined BUILD_NO_PAUSE pause
+exit /b 1
