@@ -78,7 +78,13 @@ target_link_libraries(wordlens_app PUBLIC wordlens_core wordlens_platform)
 # macOS 平台层
 if(APPLE)
     target_sources(wordlens_tests PRIVATE tests/test_mac_ime.cpp src/platform/mac/ime/parser.cpp)
-    add_library(wordlens_mac STATIC src/platform/mac/mac_overlay.mm)
+    add_library(wordlens_mac STATIC
+        src/platform/mac/mac_overlay.mm
+        src/platform/mac/ime/provider.mm
+        src/platform/mac/ime/parser.cpp
+        src/platform/mac/ime/sogou.mm
+        src/platform/mac/ime/apple_pinyin.cpp
+    )
     set_target_properties(wordlens_mac PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
     target_compile_options(wordlens_mac PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     target_link_libraries(wordlens_mac PUBLIC wordlens_app "-framework AppKit" "-framework Carbon"
