@@ -76,9 +76,10 @@ HWND addCheck(HWND parent, int id, const wchar_t* text, int x, int y, int w = 22
 }
 
 HWND addEdit(HWND parent, int id, int x, int y, int w) {
+    // 高度 26px（与下拉框一致），否则在微软雅黑 13px 下 WS_BORDER 上边框会被裁掉
     return CreateWindowW(L"EDIT", nullptr,
                          WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-                         x, y, w, 22, parent,
+                         x, y - 2, w, 26, parent,
                          reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), hinst(), nullptr);
 }
 
