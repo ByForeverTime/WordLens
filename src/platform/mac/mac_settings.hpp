@@ -2,6 +2,14 @@
 
 #import <AppKit/AppKit.h>
 #include "platform.hpp"
+#include "wordbook.hpp"
+
+@interface WLSettingsAction : NSObject
+@property(copy) void (^invoke)(void);
+@end
+@implementation WLSettingsAction
+- (void)run:(id)sender { self.invoke(); }
+@end
 
 namespace wordlens::platform::mac {
 namespace settings {
@@ -71,7 +79,17 @@ struct HotkeyRow {
     }
 };
 
-inline bool edit(UiSettings& s) {
+inline NSTextField* pathField(NSView* view, int y, NSString* title, const std::wstring& value, NSString* hint) {
+    label(view, title, 18, y, 95);
+    auto field = [[NSTextField alloc] initWithFrame:NSMakeRect(118, y, 350, 24)];
+    field.stringValue = [[NSString alloc] initWithBytes:value.data() length:value.size() * sizeof(wchar_t)
+                                              encoding:NSUTF32LittleEndianStringEncoding] ?: @"";
+    field.placeholderString = hint;
+    [view addSubview:field];
+    return field;
+}
+
+inline bool edit(UiSettings& s, const std::filesystem::path& data) {
     NSAlert* dialog = [NSAlert new];
     dialog.messageText = @"词镜 · 设置";
     [dialog addButtonWithTitle:@"保存"];
@@ -103,6 +121,48 @@ inline bool edit(UiSettings& s) {
     auto width = number(general, @"面板宽度（点）", 18, 64, s.panel_width, 320, 700);
     auto rows = number(general, @"最大行数", 310, 64, s.max_rows, 3, 10);
     label(general, @"顶栏 × 仅隐藏面板；请从菜单栏「词镜」恢复显示或退出。", 18, 19, 540);
+    NSView* logs = page(tabs, @"日志与词库");
+    label(logs, @"诊断日志", 18, 365, 280, true);
+    auto enabled = check(logs, @"启用诊断日志（不记录输入文本）", 18, 331, 380, s.enable_log);
+    label(logs, @"日志级别", 18, 292, 90);
+    auto level = choice(logs, 118, 292, 134, @[@"错误", @"警告", @"信息", @"调试"], s.log_level);
+    auto maxKB = number(logs, @"轮转上限（KB）", 274, 292, s.log_max_kb, 32, 4096);
+    auto log = pathField(logs, 252, @"日志路径", s.log_path, @"留空使用默认 panel.log");
+    label(logs, @"保留最近一次轮转的 .old 备份。", 18, 220, 510);
+    label(logs, @"用户单词本 · 优先于内置词典", 18, 173, 500, true);
+    auto book = pathField(logs, 133, @"单词本路径", s.wordbook_path, @"留空使用默认 user_wordbook.tsv");
+    label(logs, @"方向 zh2en / en2zh，使用 Tab 分隔；保存设置时重新加载。", 18, 96, 540);
+    label(logs, @"文件不存在时可创建空模板。路径留空时使用应用数据目录。", 18, 65, 540);
+    __attribute__((objc_precise_lifetime)) NSMutableArray* actions = [NSMutableArray array];
+    auto button = [&](NSString* title, int x, int y, int width, void (^block)()) {
+        WLSettingsAction* target = [WLSettingsAction new];
+        target.invoke = block;
+        [actions addObject:target];
+        NSButton* button = [NSButton buttonWithTitle:title target:target action:@selector(run:)];
+        button.frame = NSMakeRect(x, y, width, 30);
+        [logs addSubview:button];
+    };
+    button(@"浏览…", 472, 249, 88, ^{
+        NSSavePanel* picker = [NSSavePanel savePanel];
+        picker.nameFieldStringValue = @"panel.log";
+        picker.prompt = @"选择";
+        if ([picker runModal] == NSModalResponseOK) log.stringValue = picker.URL.path;
+    });
+    button(@"浏览…", 472, 130, 88, ^{
+        NSOpenPanel* picker = [NSOpenPanel openPanel];
+        if ([picker runModal] == NSModalResponseOK) book.stringValue = picker.URL.path;
+    });
+    button(@"打开 / 创建单词本", 14, 21, 180, ^{
+        auto path = book.stringValue.length ? std::filesystem::path(book.stringValue.stringByExpandingTildeInPath.fileSystemRepresentation)
+                                            : data / "user_wordbook.tsv";
+        if (!path.is_absolute() || !UserWordbook::ensureFile(path) ||
+            ![NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithFileSystemRepresentation:path.c_str()
+                                                                                 isDirectory:NO relativeToURL:nil]]) {
+            NSAlert* alert = [NSAlert new];
+            alert.messageText = @"无法打开单词本，请检查路径、权限与默认编辑器。";
+            [alert runModal];
+        }
+    });
     dialog.accessoryView = tabs;
     for (;;) {
         auto result = [dialog runModal];
@@ -119,6 +179,16 @@ inline bool edit(UiSettings& s) {
             [tabs selectTabViewItemAtIndex:0];
             continue;
         }
+        NSString* bookPath = book.stringValue.stringByExpandingTildeInPath;
+        NSString* logPath = log.stringValue.stringByExpandingTildeInPath;
+        if (!valid(maxKB, 32, 4096) || (bookPath.length && !bookPath.isAbsolutePath) ||
+            (logPath.length && !logPath.isAbsolutePath) || (bookPath.length && [bookPath isEqualToString:logPath])) {
+            dialog.informativeText = @"请检查日志大小，文件路径须留空或使用不同的绝对路径。";
+            [tabs selectTabViewItemAtIndex:1];
+            continue;
+        }
+        s.log_path = std::filesystem::path(logPath.fileSystemRepresentation).wstring();
+        s.wordbook_path = std::filesystem::path(bookPath.fileSystemRepresentation).wstring();
         break;
     }
     s.theme = ThemePreference(theme.indexOfSelectedItem);
@@ -134,6 +204,9 @@ inline bool edit(UiSettings& s) {
     s.initial_mode = initial.indexOfSelectedItem ? Mode::Prefix : Mode::Ime;
     s.panel_width = width.intValue;
     s.max_rows = rows.intValue;
+    s.enable_log = enabled.state == NSControlStateValueOn;
+    s.log_level = int(level.indexOfSelectedItem);
+    s.log_max_kb = maxKB.intValue;
     return true;
 }
 
