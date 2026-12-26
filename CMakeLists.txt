@@ -67,6 +67,7 @@ if(WIN32)
     add_library(wordlens_win STATIC
         src/platform/win/win_overlay.cpp
         src/platform/win/win_platform.cpp
+        src/platform/win/auto_start.cpp
         src/platform/win/ime_monitor.cpp
         src/platform/win/ms_pinyin_provider.cpp
         src/platform/win/settings_dialog.cpp

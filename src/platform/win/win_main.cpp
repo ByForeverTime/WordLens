@@ -9,6 +9,7 @@
 #include "../../app/app_runtime.hpp"
 #include "../platform.hpp"
 #include "log/log.hpp"
+#include "auto_start.hpp"
 #include "settings_dialog.hpp"
 #include "win_overlay.hpp"
 #include "win_platform.hpp"
@@ -82,6 +83,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     wordlens::platform::UiSettings settings;
     wordlens::platform::loadSettings(data_dir / "settings.json", settings);
+    // 以注册表实际状态为准，避免用户手动删掉自启项后配置仍显示开启
+    settings.auto_start = wordlens::platform::win::isAutoStartEnabled();
 
     // 日志默认关闭；通过设置里的 enable_log 或 --log 命令行参数显式开启
     const bool cmd_log = wcsstr(GetCommandLineW(), L"--log") != nullptr;
@@ -110,6 +113,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         app.mutableSettings(), data_dir,
         [&]() {
             const auto& s = app.settings();
+            wordlens::platform::win::applyAutoStart(s.auto_start);
             wordlens::platform::saveSettings(data_dir / "settings.json", s);
             applyLoggerSettings(s);
             platform.setTickInterval(s.tick_interval_ms);

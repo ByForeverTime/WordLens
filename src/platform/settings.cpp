@@ -179,6 +179,8 @@ bool loadSettings(const std::filesystem::path& path, UiSettings& out) {
                 out.transparent = (v == "1" || lower(v) == "true");
             } else if (k == "click_to_copy") {
                 out.click_to_copy = (v == "1" || lower(v) == "true");
+            } else if (k == "auto_start") {
+                out.auto_start = (v == "1" || lower(v) == "true");
             } else if (k == "enable_log") {
                 out.enable_log = (v == "1" || lower(v) == "true");
             } else if (k == "log_path") {
@@ -233,6 +235,7 @@ bool saveSettings(const std::filesystem::path& path, const UiSettings& s) {
     out << "show_numbers=" << (s.show_numbers ? 1 : 0) << "\n";
     out << "transparent=" << (s.transparent ? 1 : 0) << "\n";
     out << "click_to_copy=" << (s.click_to_copy ? 1 : 0) << "\n";
+    out << "auto_start=" << (s.auto_start ? 1 : 0) << "\n";
     out << "enable_log=" << (s.enable_log ? 1 : 0) << "\n";
     out << "log_path=" << wideToUtf8(s.log_path) << "\n";
     out << "log_level=" << s.log_level << "\n";

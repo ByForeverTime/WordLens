@@ -50,6 +50,7 @@ struct UiSettings {
     bool show_numbers = true;
     bool transparent = false;
     bool click_to_copy = true; // 点击候选行复制释义
+    bool auto_start = false;   // 开机自启动（Win: HKCU Run）
     bool enable_log = false;   // 诊断日志默认关闭
     std::wstring log_path;     // 空 = 默认 %LOCALAPPDATA%\WordLens\panel.log
     int log_level = 2;         // 0=Error 1=Warn 2=Info 3=Debug

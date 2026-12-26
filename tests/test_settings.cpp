@@ -69,6 +69,7 @@ void test_settings_and_wordbook_template() {
     CHECK(loaded.gloss_limit == 3);
     CHECK(loaded.log_level == 2 && loaded.log_max_kb == 512);
     CHECK(loaded.click_to_copy);
+    CHECK(!loaded.auto_start);
 
     // 3. 自定义配置（含修饰键与中文路径）保存后回读一致
     UiSettings custom;
@@ -87,6 +88,7 @@ void test_settings_and_wordbook_template() {
     custom.panel_width = 520;
     custom.max_rows = 8;
     custom.click_to_copy = false;
+    custom.auto_start = true;
     CHECK(saveSettings(ini, custom));
     UiSettings back;
     CHECK(loadSettings(ini, back));
@@ -101,6 +103,7 @@ void test_settings_and_wordbook_template() {
     CHECK(back.empty_hold_ticks == 5 && back.gloss_limit == 4);
     CHECK(back.panel_width == 520 && back.max_rows == 8);
     CHECK(!back.click_to_copy);
+    CHECK(back.auto_start);
 
     // 4. 兼容旧配置（仅 "f11" / "f12"）与越界值钳制
     {

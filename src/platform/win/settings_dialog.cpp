@@ -23,7 +23,7 @@ constexpr int kInitialMode = 1005, kNumbers = 1006, kTransparent = 1007;
 constexpr int kClickCopy = 1008;
 constexpr int kToggleCtrl = 1009, kToggleAlt = 1010, kToggleShift = 1011, kToggleKey = 1012;
 constexpr int kModeCtrl = 1013, kModeAlt = 1014, kModeShift = 1015, kModeKey = 1016;
-constexpr int kPanelWidth = 1017, kMaxRows = 1018;
+constexpr int kPanelWidth = 1017, kMaxRows = 1018, kAutoStart = 1019;
 constexpr int kLogEnable = 1020, kLogLevel = 1021, kLogPath = 1022;
 constexpr int kLogBrowse = 1023, kLogMaxKb = 1024;
 constexpr int kWordbookPath = 1025, kWordbookBrowse = 1026, kWordbookOpen = 1027;
@@ -295,6 +295,7 @@ void SettingsDialog::buildUi(HWND owner) {
     addToTab(0, edit_max_rows_ = addEdit(hwnd_, kMaxRows, 124, 368, 80));
     label(0, L"行（3–10）", 212, 370, 140);
     addToTab(0, chk_click_copy_ = addCheck(hwnd_, kClickCopy, L"点击候选行复制释义", 36, 408, 240));
+    addToTab(0, chk_auto_start_ = addCheck(hwnd_, kAutoStart, L"开机自启动", 300, 408, 200));
     label(0, L"顶栏 × 仅隐藏面板；彻底退出请右键右下角托盘图标。",
           36, 442, 500);
 
@@ -381,6 +382,7 @@ void SettingsDialog::loadControls() {
     setCheck(chk_numbers_, settings_.show_numbers);
     setCheck(chk_transparent_, settings_.transparent);
     setCheck(chk_click_copy_, settings_.click_to_copy);
+    setCheck(chk_auto_start_, settings_.auto_start);
 
     setCheck(chk_toggle_ctrl_, settings_.toggle_key.ctrl);
     setCheck(chk_toggle_alt_, settings_.toggle_key.alt);
@@ -424,6 +426,7 @@ void SettingsDialog::apply() {
     settings_.show_numbers = getCheck(chk_numbers_);
     settings_.transparent = getCheck(chk_transparent_);
     settings_.click_to_copy = getCheck(chk_click_copy_);
+    settings_.auto_start = getCheck(chk_auto_start_);
 
     settings_.toggle_key.ctrl = getCheck(chk_toggle_ctrl_);
     settings_.toggle_key.alt = getCheck(chk_toggle_alt_);
@@ -502,7 +505,8 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     if (msg == WM_NCCREATE) {
         auto* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
-        return TRUE;
+        // 必须交给 DefWindowProcW 处理，否则 CreateWindowExW 传入的窗口标题不会生效
+        return DefWindowProcW(hwnd, msg, wp, lp);
     }
     if (self && (msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLORBTN)) {
         HDC dc = reinterpret_cast<HDC>(wp);
