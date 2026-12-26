@@ -42,18 +42,30 @@ void collect(AXUIElementRef node, int depth, Scan& scan, std::vector<ime::TextNo
     if ([role isEqualToString:@"AXTextField"] || [role isEqualToString:@"AXTextArea"] ||
         [role isEqualToString:@"AXMenuBar"] || [role isEqualToString:@"AXWebArea"]) return;
     NSArray* children = attr(node, kAXChildrenAttribute);
-    if (depth && (!children.count || [role isEqualToString:@"AXStaticText"])) {
-        for (auto key : {kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute}) {
-            auto text = textValue(attr(node, key));
-            if (text.empty()) continue;
-            bool selected = [attr(node, kAXSelectedAttribute) isEqual:@YES];
-            nodes.push_back({std::move(text), selected});
-            break;
-        }
-    }
+    size_t before = nodes.size();
     for (id child in children) {
         if (scan.expired()) break;
         collect((__bridge AXUIElementRef)child, depth + 1, scan, nodes);
+    }
+    // 有些版本将整行带编号的候选放在容器的 AXDescription，而叶节点只提供拼音。
+    if (!scan.expired()) {
+        std::wstring best;
+        size_t score = 0;
+        for (auto key : {kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute}) {
+            auto text = textValue(attr(node, key));
+            if (text.empty()) continue;
+            size_t count = ime::parseSogou({{text}}).candidates.size();
+            if (best.empty() || count > score) {
+                best = std::move(text);
+                score = count;
+            }
+        }
+        if (best.empty()) return;
+        if (nodes.size() != before) {
+            if (!score || score <= ime::parseSogou({nodes.begin() + before, nodes.end()}).candidates.size()) return;
+            nodes.resize(before);
+        }
+        if (depth || score) nodes.push_back({std::move(best), [attr(node, kAXSelectedAttribute) isEqual:@YES] == YES});
     }
 }
 
@@ -69,10 +81,11 @@ bool intersects(AXUIElementRef window, const std::vector<CGRect>& bounds) {
 
 } // namespace
 
-CandidateSnapshot readSogou() {
-    CandidateSnapshot best;
+SogouRead readSogou() {
+    SogouRead result;
+    auto& best = result.snapshot;
     best.ime_id = L"sogou";
-    if (!AXIsProcessTrusted()) return best;
+    if (!AXIsProcessTrusted()) return result;
     NSArray* list = CFBridgingRelease(CGWindowListCopyWindowInfo(
         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
     std::map<pid_t, std::vector<CGRect>> hosts;
@@ -85,25 +98,27 @@ CandidateSnapshot readSogou() {
         if (CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)window[(id)kCGWindowBounds], &rect) &&
             !CGRectIsEmpty(rect)) hosts[pid].push_back(rect);
     }
-    Scan scan;
+    result.hosts = hosts.size();
     for (const auto& [pid, bounds] : hosts) {
-        if (scan.expired()) break;
         AXUIElementRef app = AXUIElementCreateApplication(pid);
         AXUIElementSetMessagingTimeout(app, 0.08f);
         NSArray* windows = attr(app, kAXWindowsAttribute);
         if (!windows.count) windows = attr(app, kAXChildrenAttribute);
         for (id obj in windows) {
-            if (scan.expired()) break;
             auto window = (__bridge AXUIElementRef)obj;
             if (!intersects(window, bounds)) continue;
+            if (++result.windows > 6) { result.truncated = true; break; }
+            Scan scan;
             std::vector<ime::TextNode> nodes;
             collect(window, 0, scan, nodes);
+            result.nodes += nodes.size();
+            if (scan.expired()) { result.truncated = true; continue; }
             auto snapshot = ime::parseSogou(nodes);
             if (snapshot.candidates.size() > best.candidates.size()) best = std::move(snapshot);
         }
         CFRelease(app);
     }
-    return best;
+    return result;
 }
 
 
