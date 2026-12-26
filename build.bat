@@ -3,11 +3,20 @@ setlocal
 rem Self-contained MSVC + Windows SDK environment (no vcvars64.bat / reg.exe dependency).
 rem Build outputs go to .\build inside this repository (ignored by .gitignore).
 rem Set BUILD_DIR before running to override the output directory.
-set "VS=C:\Program Files\Microsoft Visual Studio\18\Insiders"
+set "VS="
+for %%P in (
+  "C:\Program Files\Microsoft Visual Studio\2022\Community"
+  "C:\Program Files\Microsoft Visual Studio\2022\Professional"
+  "C:\Program Files\Microsoft Visual Studio\2022\Enterprise"
+  "C:\Program Files\Microsoft Visual Studio\2022\BuildTools"
+  "C:\Program Files\Microsoft Visual Studio\18\Insiders"
+  "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools"
+) do (
+  if not defined VS if exist "%%~P\VC\Tools\MSVC" set "VS=%%~P"
+)
 set "SDK=C:\Program Files (x86)\Windows Kits\10"
-if not exist "%VS%\VC\Tools\MSVC" (
-  echo [wordlens] MSVC toolset not found at "%VS%".
-  echo [wordlens] Edit VS path in build.bat or run from a Developer Command Prompt.
+if not defined VS (
+  echo [wordlens] MSVC toolset not found. Install Visual Studio 2022/2026 with the C++ workload, or run from a Developer Command Prompt.
   exit /b 1
 )
 set "VCROOT="

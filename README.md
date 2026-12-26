@@ -97,7 +97,7 @@ git push origin v1.0.0
 
 ## 快速开始
 
-需要 Windows 10/11 x64、VS 18 Insiders（含 MSVC 与 Windows SDK 10）+ CMake，**无需安装任何第三方库**。
+需要 Windows 10/11 x64、Visual Studio 2022/2026（含「使用 C++ 的桌面开发」与 Windows SDK 10）+ CMake，**无需安装任何第三方库**。`build.bat` 会自动探测常见 VS 安装路径。
 
 ```bat
 .\build.bat
