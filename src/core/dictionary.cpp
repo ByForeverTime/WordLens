@@ -11,6 +11,13 @@ namespace wordlens {
 namespace {
 
 std::wstring utf8ToWide(const std::string& s) {
+    // 纯 ASCII 快速路径（英文单词、词频数字等占绝大多数）
+    bool ascii = true;
+    for (unsigned char c : s) {
+        if (c >= 0x80) { ascii = false; break; }
+    }
+    if (ascii) return std::wstring(s.begin(), s.end());
+
     std::wstring out;
     out.reserve(s.size());
     for (size_t i = 0; i < s.size();) {
@@ -128,12 +135,52 @@ std::vector<std::string> splitCsvLine(const std::string& line) {
     return fields;
 }
 
-int64_t parseInt64(const std::string& s) {
-    try {
-        return std::stoll(trimW(utf8ToWide(s))); // 复用 trim 逻辑，兼容空白
-    } catch (...) {
-        return 0;
+// 复用固定字段数组解析 CSV 行，避免每行分配 vector<string>（语义与 splitCsvLine 一致）
+size_t splitCsvInto(const std::string& line, std::string* fields, size_t max_fields) {
+    size_t count = 0;
+    bool in_quotes = false;
+    if (count < max_fields) fields[count].clear();
+    auto field = [&]() -> std::string& {
+        return fields[count < max_fields ? count : max_fields - 1];
+    };
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (in_quotes) {
+            if (c == '"') {
+                if (i + 1 < line.size() && line[i + 1] == '"') {
+                    field().push_back('"');
+                    ++i;
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                field().push_back(c);
+            }
+        } else if (c == '"') {
+            in_quotes = true;
+        } else if (c == ',') {
+            ++count;
+            if (count < max_fields) fields[count].clear();
+        } else {
+            field().push_back(c);
+        }
     }
+    return count + 1;
+}
+
+int64_t parseInt64(const std::string& s) {
+    // 纯 ASCII 整数解析，避免每行 3 次 std::wstring + std::stoll 分配
+    int64_t val = 0;
+    size_t i = 0;
+    while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+    const bool neg = (i < s.size() && s[i] == '-');
+    if (neg) ++i;
+    bool any = false;
+    for (; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) {
+        val = val * 10 + (s[i] - '0');
+        any = true;
+    }
+    return any ? (neg ? -val : val) : 0;
 }
 
 std::vector<std::wstring> splitDefinitions(const std::wstring& raw) {
@@ -175,27 +222,37 @@ double freqScore(int64_t frq, int64_t bnc, int collins) {
 
 } // namespace
 
-bool LocalDictionary::loadCcCedict(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
+namespace {
+// 一次性按文件大小读入，避免 stringstream 多次扩容与拷贝峰值
+bool readWholeFile(const std::filesystem::path& path, std::string& out) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) return false;
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    loadCcCedictText(ss.str());
+    const std::streamoff sz = in.tellg();
+    if (sz < 0) return false;
+    out.resize(static_cast<size_t>(sz));
+    in.seekg(0, std::ios::beg);
+    return static_cast<std::streamoff>(in.read(&out[0], sz).gcount()) == sz;
+}
+} // namespace
+
+bool LocalDictionary::loadCcCedict(const std::filesystem::path& path) {
+    std::string text;
+    if (!readWholeFile(path, text)) return false;
+    loadCcCedictText(text);
     return true;
 }
 
 bool LocalDictionary::loadEcdictCsv(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return false;
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    loadEcdictCsvText(ss.str());
+    std::string text;
+    if (!readWholeFile(path, text)) return false;
+    loadEcdictCsvText(text);
     return true;
 }
 
 void LocalDictionary::loadCcCedictText(const std::string& utf8_text) {
     std::istringstream in(utf8_text);
     std::string line;
+    zh_to_en_.reserve(130000);
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty() || line[0] == '#') continue;
@@ -228,12 +285,15 @@ void LocalDictionary::loadCcCedictText(const std::string& utf8_text) {
 void LocalDictionary::loadEcdictCsvText(const std::string& utf8_text) {
     std::istringstream in(utf8_text);
     std::string line;
+    constexpr size_t kMaxCols = 16;
+    std::string fields[kMaxCols];
+    const std::string empty_field;
     if (!std::getline(in, line)) return; // 表头
     if (!line.empty() && line.back() == '\r') line.pop_back();
-    const auto header = splitCsvLine(line);
-    auto col = [&](const std::string& name) -> int {
-        for (size_t i = 0; i < header.size(); ++i) {
-            if (asciiLower(header[i]) == name) return static_cast<int>(i);
+    const size_t header_count = splitCsvInto(line, fields, kMaxCols);
+    auto col = [&](const char* name) -> int {
+        for (size_t i = 0; i < header_count; ++i) {
+            if (asciiLower(fields[i]) == name) return static_cast<int>(i);
         }
         return -1;
     };
@@ -247,12 +307,17 @@ void LocalDictionary::loadEcdictCsvText(const std::string& utf8_text) {
     const int ci_exchange = col("exchange");
     if (ci_word < 0 || ci_translation < 0) return;
 
+    // 预分配避免反复 rehash 带来的峰值内存与 CPU 抖动
+    en_entries_.reserve(420000);
+    lemma_map_.reserve(220000);
+
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line.empty()) continue;
-        const auto f = splitCsvLine(line);
-        auto get = [&](int idx) -> std::string {
-            return (idx >= 0 && static_cast<size_t>(idx) < f.size()) ? f[static_cast<size_t>(idx)] : "";
+        const size_t field_count = splitCsvInto(line, fields, kMaxCols);
+        auto get = [&](int idx) -> const std::string& {
+            return (idx >= 0 && static_cast<size_t>(idx) < field_count)
+                       ? fields[static_cast<size_t>(idx)] : empty_field;
         };
         const std::string word = asciiLower(get(ci_word));
         if (!isAsciiWord(word, 2, 40)) continue;
@@ -270,7 +335,7 @@ void LocalDictionary::loadEcdictCsvText(const std::string& utf8_text) {
         en_entries_[utf8ToWide(word)] = std::move(entry);
 
         // ECDICT exchange: "ships:p / shipped:d / shipping:i" -> 变形映射到原型 word
-        const std::string exchange = get(ci_exchange);
+        const std::string& exchange = get(ci_exchange);
         std::istringstream ess(exchange);
         std::string token;
         while (std::getline(ess, token, '/')) {

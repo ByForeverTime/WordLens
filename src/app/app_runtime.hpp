@@ -48,6 +48,8 @@ public:
     bool dictReady() const noexcept { return dict_ready_.load(); }
 
 private:
+    // 首次开启功能时才后台加载词典，避免常驻空载内存与启动 CPU 峰值
+    void ensureDictionaryLoaded();
     void loadDictionaryAsync(const std::filesystem::path& dict_dir);
 
     platform::IOverlayView& view_;
@@ -59,6 +61,8 @@ private:
     ProviderLifecycle provider_lifecycle_;
     void syncProvider();
 
+    std::filesystem::path dict_dir_;
+    std::atomic<bool> dict_requested_{false};
     std::mutex dict_mu_;
     std::shared_ptr<LocalDictionary> dict_;
     std::shared_ptr<Translator> translator_;

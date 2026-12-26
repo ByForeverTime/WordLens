@@ -21,6 +21,11 @@ public:
         if (this != &o) { if (p_) p_->Release(); p_ = o.p_; o.p_ = nullptr; }
         return *this;
     }
+    ComPtr& operator=(std::nullptr_t) noexcept {
+        if (p_) p_->Release();
+        p_ = nullptr;
+        return *this;
+    }
     T* get() const { return p_; }
     T** put() { return &p_; }
     T* detach() noexcept { T* p = p_; p_ = nullptr; return p; }
@@ -42,7 +47,8 @@ bool getChildren(IUIAutomation* uia, IUIAutomationElement* node,
 }
 
 bool isCandidateContainer(CONTROLTYPEID ct, const std::wstring& name,
-                          const std::wstring& id) {
+                          const std::wstring& id, bool exact_only = false) {
+    if (exact_only) return id == L"IME_Candidate_Window";
     if (id.compare(0, 4, L"IME_") == 0 ||
         id.find(L"Candidate") != std::wstring::npos) return true;
     if ((name.find(L"候选项") != std::wstring::npos ||
@@ -54,7 +60,7 @@ bool isCandidateContainer(CONTROLTYPEID ct, const std::wstring& name,
 }
 
 bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
-                  IUIAutomationElement** out) {
+                  IUIAutomationElement** out, bool exact_only = false) {
     if (!node || depth > 5) return false;
     ComPtr<IUIAutomationElementArray> arr;
     if (!getChildren(uia, node, arr.put()) || !arr) return false;
@@ -71,11 +77,11 @@ bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
         const std::wstring n = bstrToWide(name), aid = bstrToWide(id);
         if (name) SysFreeString(name);
         if (id) SysFreeString(id);
-        if (isCandidateContainer(ct, n, aid)) {
+        if (isCandidateContainer(ct, n, aid, exact_only)) {
             *out = child.detach();
             return true;
         }
-        if (findPanelRaw(uia, child.get(), depth + 1, out)) return true;
+        if (findPanelRaw(uia, child.get(), depth + 1, out, exact_only)) return true;
     }
     return false;
 }
@@ -111,15 +117,26 @@ void collectListItems(IUIAutomation* uia, IUIAutomationElement* node, int depth,
     }
 }
 
-bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
+bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out,
+                        ComPtr<IUIAutomationElement>& cached_panel) {
     out.clear();
+    // 命中缓存的候选面板时只读其子树，避免每 120ms 全量遍历 UIA 根树造成卡顿
+    if (cached_panel) {
+        collectListItems(uia, cached_panel.get(), 0, out);
+        if (!out.empty()) return true;
+        cached_panel = nullptr;
+    }
     ComPtr<IUIAutomationElement> root;
     if (FAILED(uia->GetRootElement(root.put())) || !root) return false;
     IUIAutomationElement* panel_raw = nullptr;
-    findPanelRaw(uia, root.get(), 0, &panel_raw);
+    // 优先精确匹配 IME_Candidate_Window，避免先命中 IME_Prediction_Window
+    if (!findPanelRaw(uia, root.get(), 0, &panel_raw, true)) {
+        findPanelRaw(uia, root.get(), 0, &panel_raw, false);
+    }
     if (!panel_raw) return false;
     ComPtr<IUIAutomationElement> panel(panel_raw);
     collectListItems(uia, panel.get(), 0, out);
+    if (!out.empty()) cached_panel = std::move(panel);
     return !out.empty();
 }
 
@@ -197,6 +214,7 @@ void MsPinyinProvider::loop() {
         return;
     }
     bool had_items = false;
+    ComPtr<IUIAutomationElement> cached_panel;
     while (true) {
         if (!running_.load()) {
             if (WaitForSingleObject(resume_event_, INFINITE) != WAIT_OBJECT_0) break;
@@ -204,6 +222,7 @@ void MsPinyinProvider::loop() {
             empty_gate_.reset();
             last_clear_epoch_ = monitor_.clearEpoch();
             had_items = false;
+            cached_panel = nullptr;
             continue;
         }
         const bool active = monitor_.active(3.0);
@@ -212,7 +231,7 @@ void MsPinyinProvider::loop() {
             bool ok = false;
             for (int attempt = 0; running_.load() && attempt < 3 && (!ok || items.empty()); ++attempt) {
                 if (attempt > 0 && WaitForSingleObject(stop_event_, 60) == WAIT_OBJECT_0) break;
-                try { ok = readMspyCandidates(uia.get(), items); } catch (...) { ok = false; }
+                try { ok = readMspyCandidates(uia.get(), items, cached_panel); } catch (...) { ok = false; }
             }
             if (!running_.load()) continue;
 
@@ -240,6 +259,7 @@ void MsPinyinProvider::loop() {
                     log(L"[provider] candidate session closed (session_ended=" +
                         std::wstring(session_ended ? L"1" : L"0") + L")");
                     had_items = false;
+                    cached_panel = nullptr;
                     monitor_.clear();
                     last_clear_epoch_ = monitor_.clearEpoch();
                     empty_gate_.reset();

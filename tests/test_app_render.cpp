@@ -92,12 +92,13 @@ void test_app_render_hold() {
     settings.initial_mode = Mode::Ime;
     AppRuntime runtime(view, services, settings);
     CHECK(runtime.init(tmp, tmp / "no_dict"));
+    CHECK(!runtime.dictReady()); // 关闭态不加载词典
+
+    runtime.onToggleEnabled();
     for (int i = 0; i < 100 && !runtime.dictReady(); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     CHECK(runtime.dictReady());
-
-    runtime.onToggleEnabled();
     CHECK(view.frames.empty() || view.frames.back().rows.empty());
 
     for (uint64_t rev = 1; rev <= 8; ++rev) {
