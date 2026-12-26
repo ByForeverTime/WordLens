@@ -35,12 +35,19 @@ if (-not $mutex.WaitOne(0)) {
 
 try {
     $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-    # Unique ASCII path outside %TEMP%: avoids MSVC LNK1201 (non-ASCII PDB path),
-    # MSBuild MSB8029 (intermediate output in temp), and cl.exe exit code 5 from
-    # locked/stale files when deleting a previous build directory.
+    # Keep build outputs inside the project when the project path is pure ASCII
+    # (build-release\ is ignored by .gitignore). If the project itself is moved to a
+    # non-ASCII path, fall back to %LOCALAPPDATA% because MSVC link.exe fails with
+    # LNK1201 when writing PDBs under non-ASCII paths.
+    # Unique timestamp+PID directory avoids stale obj/lib and never deletes anything.
     if (-not $BuildDir) {
         $stamp = (Get-Date -Format "yyyyMMdd_HHmmss") + "_" + $PID
-        $BuildDir = Join-Path $env:LOCALAPPDATA ("WordLensBuild\release_" + $stamp)
+        $name = "release_" + $stamp
+        if ($root -cmatch '^[\x00-\x7F]*$') {
+            $BuildDir = Join-Path $root ("build-release\" + $name)
+        } else {
+            $BuildDir = Join-Path $env:LOCALAPPDATA ("WordLensBuild\" + $name)
+        }
     }
     if (-not $OutputDir) { $OutputDir = Join-Path $root "dist" }
 
