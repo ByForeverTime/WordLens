@@ -142,8 +142,10 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out,
 
 } // namespace
 
-MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor, LogFn logger)
-    : monitor_(monitor), logger_(std::move(logger)) {
+MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor, LogFn logger,
+                                   std::shared_ptr<TimingConfig> timing)
+    : monitor_(monitor), logger_(std::move(logger)),
+      timing_(timing ? std::move(timing) : std::make_shared<TimingConfig>()) {
     stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     resume_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     last_clear_epoch_ = monitor_.clearEpoch();
@@ -270,10 +272,13 @@ void MsPinyinProvider::loop() {
                         std::to_wstring(empty_gate_.streak()) + L")");
                 }
             }
-            if (WaitForSingleObject(stop_event_, active ? 120 : 300) == WAIT_OBJECT_0) continue;
+            const DWORD wait_ms = static_cast<DWORD>(std::max(30, active
+                ? timing_->active_ms.load() : timing_->idle_ms.load()));
+            if (WaitForSingleObject(stop_event_, wait_ms) == WAIT_OBJECT_0) continue;
         } else {
             if (monitor_.stale(1.5)) monitor_.clear();
-            if (WaitForSingleObject(stop_event_, 300) == WAIT_OBJECT_0) continue;
+            const DWORD wait_ms = static_cast<DWORD>(std::max(30, timing_->idle_ms.load()));
+            if (WaitForSingleObject(stop_event_, wait_ms) == WAIT_OBJECT_0) continue;
         }
     }
     CoUninitialize();

@@ -6,6 +6,7 @@
 
 #include <shellapi.h>
 
+#include <algorithm>
 #include <cstring>
 
 namespace wordlens::platform::win {
@@ -207,9 +208,18 @@ bool WinPlatform::isSystemDark() const {
     return hr == ERROR_SUCCESS && value == 0;
 }
 
+void WinPlatform::setTickInterval(int ms) {
+    if (msg_hwnd_) SetTimer(msg_hwnd_, 1, static_cast<UINT>(std::max(30, ms)), nullptr);
+}
+
+void WinPlatform::setProviderTiming(int active_ms, int idle_ms) {
+    timing_->active_ms.store(std::max(30, active_ms));
+    timing_->idle_ms.store(std::max(30, idle_ms));
+}
+
 std::unique_ptr<ICandidateProvider> WinPlatform::createCandidateProvider() {
     return std::make_unique<MsPinyinProvider>(
-        monitor_, [this](const std::wstring& msg) { logDiag(msg); });
+        monitor_, [this](const std::wstring& msg) { logDiag(msg); }, timing_);
 }
 
 void WinPlatform::startInputMonitor(std::function<void(wchar_t)> on_letter,

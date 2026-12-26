@@ -40,6 +40,11 @@ public:
     bool load(const std::filesystem::path& path);
     bool save(const std::filesystem::path& path) const;
 
+    // 返回带示例注释的空模板（UTF-8 with BOM，Windows 记事本可直接编辑）
+    static std::string templateText();
+    // 若文件不存在则创建模板；返回最终文件路径是否可用
+    static bool ensureFile(const std::filesystem::path& path);
+
 private:
     static std::wstring makeKey(Direction dir, const std::wstring& word);
     std::unordered_map<std::wstring, WordbookEntry> entries_;

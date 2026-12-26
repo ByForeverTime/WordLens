@@ -403,7 +403,7 @@ LRESULT CALLBACK WinOverlay::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 } else {
                     WL_LOG_INFO(L"[view] ignore X click within guard window");
                 }
-            } else if (hit >= 2) {
+            } else if (hit >= 2 && self->settings_.click_to_copy) {
                 const size_t idx = static_cast<size_t>(hit - 2);
                 if (self->cb_.on_copy_row) self->cb_.on_copy_row(idx);
                 self->flash_row_ = static_cast<int>(idx);

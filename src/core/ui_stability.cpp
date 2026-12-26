@@ -34,6 +34,11 @@ bool SnapshotStabilizer::update(const CandidateSnapshot& snap) {
     return true;
 }
 
+void SnapshotStabilizer::setEmptyHoldTicks(size_t ticks) {
+    empty_hold_ticks_ = std::max<size_t>(1, ticks);
+    empty_streak_ = 0;
+}
+
 void SnapshotStabilizer::reset() {
     empty_streak_ = 0;
     last_revision_ = 0;

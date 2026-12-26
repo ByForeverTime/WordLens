@@ -39,6 +39,7 @@ public:
     bool hasLetters() const;
 
     void clearSession(); // 清空快照与字母串（定稿键、关闭、切模式等）
+    void setEmptyHoldTicks(size_t ticks) { stabilizer_.setEmptyHoldTicks(ticks); }
 
 private:
     std::atomic<bool> enabled_{false};   // 默认关闭，缩在托盘

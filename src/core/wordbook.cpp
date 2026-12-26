@@ -213,4 +213,35 @@ bool UserWordbook::save(const std::filesystem::path& path) const {
     return static_cast<bool>(out);
 }
 
+std::string UserWordbook::templateText() {
+    // UTF-8 BOM 方便 Windows 记事本正确识别中文；示例全部注释，默认 0 条生效词条
+    std::string out = "\xEF\xBB\xBF";
+    out +=
+        "# WordLens 用户单词本 (UTF-8 TSV)\n"
+        "# 优先级最高：命中下面的词条时直接显示自定义释义，覆盖内置词典。\n"
+        "# 每行格式：方向<Tab>词语<Tab>释义[<Tab>备注]\n"
+        "#   方向二选一：zh2en = 中文候选显示英文，en2zh = 英文显示中文\n"
+        "#   列之间必须用 Tab 分隔（不要用空格），以 # 开头的行是注释。\n"
+        "#\n"
+        "# 下面是示例：删掉行首的 # 即可生效；也可以直接覆盖内置词的释义。\n"
+        "#zh2en\t视频\tvideo; footage\t替换默认翻译\n"
+        "#zh2en\t适配\tadapt; compatible\t自定义多个候选释义\n"
+        "#en2zh\tship\t船，舰；运输\t覆盖内置释义\n"
+        "#\n"
+        "# 修改保存后回到 WordLens 点击设置「保存」即可立即生效（无需重启）。\n";
+    return out;
+}
+
+bool UserWordbook::ensureFile(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (path.empty()) return false;
+    if (std::filesystem::exists(path, ec)) return true;
+    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    const std::string text = templateText();
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    return static_cast<bool>(out);
+}
+
 } // namespace wordlens

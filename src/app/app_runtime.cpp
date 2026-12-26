@@ -21,9 +21,8 @@ bool AppRuntime::init(const std::filesystem::path& data_dir,
     std::error_code ec;
     std::filesystem::create_directories(data_dir, ec);
 
-    // 用户单词本默认为空，命中即短路
-    const auto wb_path = data_dir / "user_wordbook.tsv";
-    if (std::filesystem::exists(wb_path)) wordbook_.load(wb_path);
+    // 用户单词本：若不存在则创建带示例注释的空模板；命中即短路
+    reloadWordbook(data_dir);
 
     platform::PanelCallbacks panel_cb;
     panel_cb.on_copy_row = [this](size_t i) { onCopyRow(i); };
@@ -57,7 +56,24 @@ bool AppRuntime::init(const std::filesystem::path& data_dir,
     if (provider_) provider_->init(ProviderContext{});
 
     dict_dir_ = dict_dir; // 延迟到首次 F11 开启时加载，关闭态不占词典内存
+    controller_.setEmptyHoldTicks(static_cast<size_t>(settings_.empty_hold_ticks));
     return true;
+}
+
+void AppRuntime::reloadWordbook(const std::filesystem::path& data_dir) {
+    const std::filesystem::path wb_path = settings_.wordbook_path.empty()
+        ? (data_dir / "user_wordbook.tsv")
+        : std::filesystem::path(settings_.wordbook_path);
+    if (UserWordbook::ensureFile(wb_path)) {
+        wordbook_.clear();
+        wordbook_.load(wb_path);
+    }
+}
+
+void AppRuntime::applySettings(const std::filesystem::path& data_dir) {
+    controller_.setEmptyHoldTicks(static_cast<size_t>(settings_.empty_hold_ticks));
+    reloadWordbook(data_dir);
+    last_render_key_.clear();
 }
 
 void AppRuntime::ensureDictionaryLoaded() {
@@ -139,7 +155,7 @@ void AppRuntime::onCopyRow(size_t row_index) {
 }
 
 void AppRuntime::onSettings() {
-    // 设置窗口由平台层实现，读写 settings_ 并保存
+    if (on_settings_cb_) on_settings_cb_();
 }
 
 void AppRuntime::onLetter(wchar_t ch) {
@@ -181,11 +197,13 @@ void AppRuntime::tick() {
         }
         const auto& stable = controller_.currentSnapshot();
         composition = stable.composition;
-        rows = tr->renderIme(stable, static_cast<size_t>(settings_.max_rows));
+        rows = tr->renderIme(stable, static_cast<size_t>(settings_.max_rows),
+                             static_cast<size_t>(settings_.gloss_limit));
     } else {
         composition = controller_.letters();
         if (!composition.empty()) {
-            rows = tr->renderPrefix(composition, static_cast<size_t>(settings_.max_rows));
+            rows = tr->renderPrefix(composition, static_cast<size_t>(settings_.max_rows),
+                                    static_cast<size_t>(settings_.gloss_limit));
         }
     }
 

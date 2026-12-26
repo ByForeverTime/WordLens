@@ -18,7 +18,12 @@ namespace wordlens::platform::win {
 class MsPinyinProvider : public ICandidateProvider {
 public:
     using LogFn = std::function<void(const std::wstring&)>;
-    explicit MsPinyinProvider(ImeMonitor& monitor, LogFn logger = nullptr);
+    struct TimingConfig {
+        std::atomic<int> active_ms{120};
+        std::atomic<int> idle_ms{300};
+    };
+    explicit MsPinyinProvider(ImeMonitor& monitor, LogFn logger = nullptr,
+                              std::shared_ptr<TimingConfig> timing = nullptr);
     ~MsPinyinProvider() override;
 
     ProviderInfo info() const override;
@@ -35,6 +40,7 @@ private:
     HANDLE resume_event_ = nullptr; // 有信号 = 请求恢复运行
     std::atomic<bool> running_{false};
     LogFn logger_;
+    std::shared_ptr<TimingConfig> timing_;
     uint64_t revision_ = 0;
     uint64_t last_clear_epoch_ = 0;
     EmptyReadGate empty_gate_{4};

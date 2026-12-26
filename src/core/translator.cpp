@@ -76,7 +76,8 @@ std::vector<DisplayRow> Translator::lookupWithBackends(const std::wstring& query
 }
 
 std::vector<DisplayRow> Translator::renderIme(const CandidateSnapshot& snap,
-                                              size_t max_rows) const {
+                                              size_t max_rows, size_t gloss_limit) const {
+    const size_t gl = std::max<size_t>(1, gloss_limit);
     std::vector<DisplayRow> rows;
     for (const auto& word : snap.candidates) {
         if (rows.size() >= max_rows) break;
@@ -95,20 +96,20 @@ std::vector<DisplayRow> Translator::renderIme(const CandidateSnapshot& snap,
         }
 
         if (dir == Direction::ZhToEn) {
-            auto defs = dict_.lookupZhToEn(word, 3);
+            auto defs = dict_.lookupZhToEn(word, gl);
             if (!defs.empty()) {
-                rows.push_back(DisplayRow{word, joinDefs(defs, 3), L""});
+                rows.push_back(DisplayRow{word, joinDefs(defs, gl), L""});
             } else {
-                auto ext = lookupWithBackends(word, dir, 3);
+                auto ext = lookupWithBackends(word, dir, gl);
                 rows.insert(rows.end(), ext.begin(), ext.end());
             }
         } else {
-            auto defs = dict_.lookupEnToZh(word, 3);
+            auto defs = dict_.lookupEnToZh(word, gl);
             if (!defs.empty()) {
-                rows.push_back(DisplayRow{word, formatEnGloss(dict_.findEnEntry(word), defs, 3),
+                rows.push_back(DisplayRow{word, formatEnGloss(dict_.findEnEntry(word), defs, gl),
                                           L""});
             } else {
-                auto ext = lookupWithBackends(word, dir, 3);
+                auto ext = lookupWithBackends(word, dir, gl);
                 rows.insert(rows.end(), ext.begin(), ext.end());
             }
         }
@@ -117,7 +118,8 @@ std::vector<DisplayRow> Translator::renderIme(const CandidateSnapshot& snap,
 }
 
 std::vector<DisplayRow> Translator::renderPrefix(const std::wstring& letters,
-                                                 size_t max_rows) const {
+                                                 size_t max_rows, size_t gloss_limit) const {
+    const size_t gl = std::max<size_t>(1, gloss_limit);
     std::vector<DisplayRow> rows;
     // 用户单词本中的英文词条优先展示
     if (wordbook_) {
@@ -129,10 +131,10 @@ std::vector<DisplayRow> Translator::renderPrefix(const std::wstring& letters,
     for (const auto& w : words) {
         if (rows.size() >= max_rows) break;
         if (wordbook_ && wordbook_->contains(Direction::EnToZh, w.text)) continue;
-        const auto defs = dict_.lookupEnToZh(w.text, 2);
+        const auto defs = dict_.lookupEnToZh(w.text, gl);
         const std::wstring gloss = defs.empty()
             ? L"—"
-            : formatEnGloss(dict_.findEnEntry(w.text), defs, 2);
+            : formatEnGloss(dict_.findEnEntry(w.text), defs, gl);
         rows.push_back(DisplayRow{w.text, gloss, L""});
     }
     if (rows.empty() && !letters.empty()) {

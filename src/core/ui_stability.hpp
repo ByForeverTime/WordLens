@@ -16,6 +16,7 @@ public:
 
     bool update(const CandidateSnapshot& snap);
     const CandidateSnapshot& display() const noexcept { return display_; }
+    void setEmptyHoldTicks(size_t ticks);
     void reset();
 
 private:

@@ -52,10 +52,10 @@ public:
 
     // 模式一：将候选快照渲染为展示行（中→英 / 英→中）
     std::vector<DisplayRow> renderIme(const CandidateSnapshot& snap,
-                                      size_t max_rows = 7) const;
+                                      size_t max_rows = 7, size_t gloss_limit = 3) const;
     // 模式二：英文前缀补全并附中文释义
     std::vector<DisplayRow> renderPrefix(const std::wstring& letters,
-                                         size_t max_rows = 7) const;
+                                         size_t max_rows = 7, size_t gloss_limit = 3) const;
 
 private:
     std::vector<DisplayRow> lookupWithBackends(const std::wstring& query, Direction dir,

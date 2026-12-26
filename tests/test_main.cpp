@@ -8,6 +8,7 @@ void test_ui_stability();
 void test_empty_read_hold();
 void test_app_render_hold();
 void test_log();
+void test_settings_and_wordbook_template();
 
 int main() {
     test_state_machine();
@@ -18,6 +19,7 @@ int main() {
     test_empty_read_hold();
     test_app_render_hold();
     test_log();
+    test_settings_and_wordbook_template();
 
     std::cout << "[wordlens] checks=" << wordlens::test::checks
               << ", failures=" << wordlens::test::failures << "\n";

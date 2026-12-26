@@ -49,12 +49,29 @@ struct UiSettings {
     double en_ratio = 0.9;     // 0.8 / 0.9 / 1.0 / 1.15
     bool show_numbers = true;
     bool transparent = false;
+    bool click_to_copy = true; // 点击候选行复制释义
     bool enable_log = false;   // 诊断日志默认关闭
+    std::wstring log_path;     // 空 = 默认 %LOCALAPPDATA%\WordLens\panel.log
+    int log_level = 2;         // 0=Error 1=Warn 2=Info 3=Debug
+    int log_max_kb = 512;      // 单文件超过此大小轮转为 .old
+
     HotkeyBinding toggle_key{KeyCode::F11, false, false, false};
     HotkeyBinding mode_key{KeyCode::F12, false, false, false};
     Mode initial_mode = Mode::Ime;
+
+    // 用户单词本路径，空 = 默认 %LOCALAPPDATA%\WordLens\user_wordbook.tsv
+    std::wstring wordbook_path;
+
     int panel_width = 440;
     int max_rows = 7;
+    int gloss_limit = 3;       // 每行最多展示几条释义
+
+    // 高级：刷新与读取节奏（毫秒）
+    int tick_interval_ms = 80;     // 主循环刷新间隔
+    int uia_poll_ms = 120;         // UIA 活跃输入时读取间隔
+    int uia_idle_ms = 300;         // UIA 静止时读取间隔
+    int empty_hold_ticks = 3;      // 连续多少次读空才确认候选结束
+
     int panel_x = -1;          // -1 表示由平台层默认放右上角
     int panel_y = -1;
 };

@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cwchar>
+#include <algorithm>
 
 namespace wordlens::base {
 
@@ -25,6 +26,11 @@ bool Logger::enabled() const noexcept {
 void Logger::setLevel(LogLevel level) noexcept {
     std::lock_guard<std::mutex> lk(mu_);
     level_ = level;
+}
+
+void Logger::setMaxBytes(size_t bytes) noexcept {
+    std::lock_guard<std::mutex> lk(mu_);
+    max_bytes_ = std::max<size_t>(16 * 1024, bytes);
 }
 
 void Logger::setPath(const std::filesystem::path& path) {
@@ -57,7 +63,7 @@ void Logger::log(LogLevel level, const std::wstring& line) {
     std::fwprintf(f, L"[%lld] [%s] %s\n", ms, kTags[idx], line.c_str());
     std::fclose(f);
     std::error_code ec;
-    if (std::filesystem::file_size(path, ec) > 512 * 1024) {
+    if (std::filesystem::file_size(path, ec) > max_bytes_) {
         std::filesystem::rename(path, path.wstring() + L".old", ec);
     }
 }

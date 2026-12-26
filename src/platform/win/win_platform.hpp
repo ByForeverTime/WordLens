@@ -9,6 +9,7 @@
 
 #include "../platform.hpp"
 #include "ime_monitor.hpp"
+#include "ms_pinyin_provider.hpp"
 
 namespace wordlens::platform::win {
 
@@ -20,6 +21,9 @@ public:
     void setMessageWindow(HWND hwnd) noexcept { msg_hwnd_ = hwnd; }
     HWND ensureMessageWindow();
     void setTickCallback(std::function<void()> cb) { tick_cb_ = std::move(cb); }
+    // 运行时调整主循环刷新间隔与 UIA 轮询间隔
+    void setTickInterval(int ms);
+    void setProviderTiming(int active_ms, int idle_ms);
     void setGate(std::function<bool()> enabled, std::function<int()> mode) {
         gate_enabled_ = std::move(enabled);
         gate_mode_ = std::move(mode);
@@ -61,6 +65,8 @@ private:
     std::atomic<bool> sentinel_seen_{false};
     int registered_slots_ = 0;
     std::atomic<bool> hotkey_ok_[2]{};
+    std::shared_ptr<MsPinyinProvider::TimingConfig> timing_ =
+        std::make_shared<MsPinyinProvider::TimingConfig>();
 };
 
 } // namespace wordlens::platform::win
