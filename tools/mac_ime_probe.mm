@@ -1,0 +1,267 @@
+// WordLens · macOS 输入法候选探针（控制台，只读，零第三方库）
+// TIS 识别输入源，窗口列表提供位置，AX 输出原始节点文本，不假定每个节点都是候选词。
+#import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
+#import <ApplicationServices/ApplicationServices.h>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <charconv>
+
+namespace {
+
+struct Options {
+    int pid = 0, interval = 200;
+    bool discover = false, tree = false, once = false, test = false;
+};
+
+void usage() {
+    puts("mac_ime_probe [--discover | --pid PID] [--tree] [--once] [--interval 100..2000]\n"
+         "  默认自动跟随输入源，显示匹配进程可见窗口的 AX 文本（非最终候选解析）。\n"
+         "  --discover  仅报告启动后新增/消失的窗口进程和位置，不读文本\n"
+         "  --pid PID   仅检查指定输入法进程（请勿指定编辑器或浏览器）\n"
+         "  --tree      同时展示无文本的节点和角色\n"
+         "  --once      只采样一次；--interval 设置采样间隔（毫秒）\n"
+         "  --self-test 离线自测，不访问桌面");
+}
+
+bool number(const char* s, int& value) {
+    auto end = s + strlen(s);
+    auto r = std::from_chars(s, end, value);
+    return r.ec == std::errc{} && r.ptr == end && value > 0;
+}
+
+NSString* clean(NSString* s) {
+    if (![s isKindOfClass:NSString.class]) return @"";
+    if (s.length > 200)
+        s = [s substringWithRange:[s rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 200)]];
+    return [[s componentsSeparatedByCharactersInSet:NSCharacterSet.controlCharacterSet]
+        componentsJoinedByString:@" "];
+}
+
+NSString* sourceProperty(TISInputSourceRef src, CFStringRef key) {
+    return src ? clean((__bridge NSString*)TISGetInputSourceProperty(src, key)) : @"";
+}
+
+id attr(AXUIElementRef el, CFStringRef key, AXError* status = nullptr) {
+    CFTypeRef value = nullptr;
+    AXError err = AXUIElementCopyAttributeValue(el, key, &value);
+    if (status) *status = err;
+    return CFBridgingRelease(value);
+}
+
+struct Scan {
+    int remaining = 160;
+    int texts = 0;
+    bool tree;
+    bool timedOut = false;
+    std::chrono::steady_clock::time_point deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(350);
+};
+
+void walk(AXUIElementRef el, int depth, Scan& scan, NSMutableString* out) {
+    if (scan.remaining <= 0 || depth > 10 || scan.timedOut) return;
+    if (std::chrono::steady_clock::now() > scan.deadline) {
+        scan.timedOut = true;
+        return;
+    }
+    --scan.remaining;
+    NSString* role = clean(attr(el, kAXRoleAttribute));
+    NSString* sub = clean(attr(el, kAXSubroleAttribute));
+    if ([sub isEqualToString:@"AXSecureTextField"]) return;
+    NSMutableArray* values = [NSMutableArray array];
+    for (NSString* key in @[ @"AXValue", @"AXTitle", @"AXDescription" ]) {
+        id v = attr(el, (__bridge CFStringRef)key);
+        if ([v isKindOfClass:NSAttributedString.class]) v = [v string];
+        NSString* text = clean(v);
+        if (text.length && ![values containsObject:text]) [values addObject:text];
+    }
+    if (values.count) ++scan.texts;
+    if (scan.tree || values.count) {
+        NSString* indent = [@"" stringByPaddingToLength:depth * 2 withString:@" " startingAtIndex:0];
+        bool selected = [attr(el, kAXSelectedAttribute) isEqual:@YES];
+        [out appendFormat:@"%@%@%@%@ %@\n", indent, role, sub.length ? [@"/" stringByAppendingString:sub] : @"",
+                          selected ? @" [selected]" : @"", [values componentsJoinedByString:@" | "]];
+    }
+    NSArray* children = attr(el, kAXChildrenAttribute);
+    for (id child in children) {
+        if (scan.remaining <= 0 || scan.timedOut) break;
+        walk((__bridge AXUIElementRef)child, depth + 1, scan, out);
+    }
+}
+
+bool visible(AXUIElementRef win, NSArray<NSValue*>* rects) {
+    id pos = attr(win, kAXPositionAttribute), size = attr(win, kAXSizeAttribute);
+    CGPoint p;
+    CGSize s;
+    if (!pos || !size || !AXValueGetValue((__bridge AXValueRef)pos, kAXValueTypeCGPoint, &p) ||
+        !AXValueGetValue((__bridge AXValueRef)size, kAXValueTypeCGSize, &s))
+        return true;
+    for (NSValue* rect in rects)
+        if (CGRectIntersectsRect(rect.rectValue, CGRectMake(p.x, p.y, s.width, s.height))) return true;
+    return false;
+}
+
+void inspectWindows(int pid, NSArray<NSValue*>* rects, bool tree, NSMutableString* out) {
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    AXUIElementSetMessagingTimeout(app, 0.1f);
+    AXError err;
+    NSArray* windows = attr(app, kAXWindowsAttribute, &err);
+    // 部分输入法不提供 AXWindows，仅在显式查看树结构时回退到应用子节点。
+    if (!windows.count && tree) {
+        NSMutableArray* roots = [NSMutableArray array];
+        for (id child in attr(app, kAXChildrenAttribute)) {
+            NSString* role = clean(attr((__bridge AXUIElementRef)child, kAXRoleAttribute));
+            if (![role isEqualToString:@"AXMenuBar"]) [roots addObject:child];
+        }
+        if (roots.count) [out appendString:@"  无 AXWindows，改查 AXChildren（排除菜单栏）\n"];
+        windows = roots;
+    }
+    if (!windows.count) {
+        [out appendFormat:@"  AXWindows=%lu status=%d（有屏幕窗口，但未取得 AX 窗口）\n",
+                          (unsigned long)windows.count, err];
+    } else {
+        Scan scan{160, 0, tree};
+        for (id obj in windows) {
+            AXUIElementRef win = (__bridge AXUIElementRef)obj;
+            if (visible(win, rects)) walk(win, 0, scan, out);
+            if (scan.timedOut || scan.remaining <= 0) break;
+        }
+        if (!scan.texts) [out appendString:@"  AX 未读到文本，试试 --tree\n"];
+        if (scan.timedOut || scan.remaining <= 0) [out appendString:@"  AX 扫描已截断\n"];
+    }
+    CFRelease(app);
+}
+
+bool matches(NSString* bundle, NSString* source) {
+    return source.length &&
+           ([bundle isEqualToString:source] || [bundle hasPrefix:[source stringByAppendingString:@"."]]);
+}
+
+int run(Options opt) {
+    if (!opt.discover && !AXIsProcessTrusted()) {
+        puts(
+            "未获得辅助功能权限。请在 系统设置 → 隐私与安全性 → 辅助功能 中允许启动探针的终端或系统列出的探针，然后重启终端再试。\n也可先运行 --discover，无需读取 AX 文本。");
+        return 2;
+    }
+    puts(
+        opt.discover
+            ? "仅观察窗口元数据。请切到编辑器后反复输入 shipin 并按 Esc，寻找同步出现/消失的 PID。"
+            : "只读 AX 诊断：可能显示输入法窗口内的其他文字。请仅使用测试文本，切换到编辑器输入 shipin，翻页后按 Esc。");
+    puts("仅输出变化，Ctrl+C 停止。坐标单位为点；ms 为本轮扫描耗时。 ");
+    NSDictionary* previous = nil;
+    NSString* last = nil;
+    do {
+        @autoreleasepool {
+            auto start = std::chrono::steady_clock::now();
+            TISInputSourceRef src = TISCopyCurrentKeyboardInputSource();
+            NSString* bundle = sourceProperty(src, kTISPropertyBundleID);
+            NSString* sourceID = sourceProperty(src, kTISPropertyInputSourceID);
+            NSMutableString* out = [NSMutableString
+                stringWithFormat:@"[IME] %@ id=%@ bundle=%@\n", sourceProperty(src, kTISPropertyLocalizedName),
+                                 sourceID, bundle];
+            if (src) CFRelease(src);
+            NSArray* list = CFBridgingRelease(CGWindowListCopyWindowInfo(
+                kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+            if (!list) {
+                puts("无法读取窗口列表，请在已登录的图形桌面中运行。");
+                return 3;
+            }
+            NSMutableDictionary* current = [NSMutableDictionary dictionary];
+            NSMutableDictionary<NSNumber*, NSMutableArray<NSValue*>*>* targets = [NSMutableDictionary dictionary];
+            for (NSDictionary* w in list) {
+                NSNumber *pid = w[(id)kCGWindowOwnerPID], *wid = w[(id)kCGWindowNumber];
+                CGRect r;
+                if (!pid || !wid ||
+                    !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)w[(id)kCGWindowBounds],
+                                                            &r) ||
+                    CGRectIsEmpty(r))
+                    continue;
+                if (opt.pid && pid.intValue != opt.pid) continue;
+                NSString* owner = clean(w[(id)kCGWindowOwnerName]);
+                NSString* bid =
+                    [NSRunningApplication runningApplicationWithProcessIdentifier:pid.intValue].bundleIdentifier;
+                if (!opt.discover && !opt.pid && !matches(bid, bundle) &&
+                    !(sourceID.length && [bid isEqualToString:sourceID]))
+                    continue;
+                NSString* line = [NSString stringWithFormat:@"pid=%@ %@ (%@) window=%@ rect=%.0f,%.0f %.0fx%.0f",
+                                                            pid, owner, bid ?: @"-", wid, r.origin.x, r.origin.y,
+                                                            r.size.width, r.size.height];
+                if (opt.discover) {
+                    current[wid] = line;
+                    if (previous && !previous[wid]) printf("+ %s\n", line.UTF8String);
+                } else {
+                    [out appendFormat:@"%@\n", line];
+                    if (!targets[pid]) targets[pid] = [NSMutableArray array];
+                    [targets[pid] addObject:[NSValue valueWithRect:r]];
+                }
+            }
+            if (opt.discover) {
+                for (NSNumber* wid in previous)
+                    if (!current[wid]) printf("- %s\n", [previous[wid] UTF8String]);
+                previous = current;
+            } else {
+                if (!targets.count)
+                    [out appendString:@"[等待] 未匹配到可见窗口；若候选已出现，请用 --discover 查找独立进程。\n"];
+                for (NSNumber* pid in targets)
+                    inspectWindows(pid.intValue, targets[pid], opt.tree, out);
+            }
+            if (![last isEqualToString:out]) {
+                auto ms =
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                printf("\n%s[scan %.1f ms]\n", out.UTF8String, ms);
+                last = out;
+            }
+            fflush(stdout);
+            if (!opt.once)
+                [NSRunLoop.currentRunLoop
+                    runUntilDate:[NSDate dateWithTimeIntervalSinceNow:opt.interval / 1000.0]];
+        }
+    } while (!opt.once);
+    return 0;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        Options opt;
+        for (int i = 1; i < argc; ++i) {
+            const char* arg = argv[i];
+            if (!strcmp(arg, "--help")) {
+                usage();
+                return 0;
+            }
+            if (!strcmp(arg, "--discover"))
+                opt.discover = true;
+            else if (!strcmp(arg, "--tree"))
+                opt.tree = true;
+            else if (!strcmp(arg, "--once"))
+                opt.once = true;
+            else if (!strcmp(arg, "--self-test"))
+                opt.test = true;
+            else if (!strcmp(arg, "--pid") && i + 1 < argc && number(argv[++i], opt.pid))
+                continue;
+            else if (!strcmp(arg, "--interval") && i + 1 < argc && number(argv[++i], opt.interval))
+                continue;
+            else {
+                usage();
+                return 1;
+            }
+        }
+        if (opt.interval < 100 || opt.interval > 2000 || (opt.discover && (opt.pid || opt.tree || opt.once))) {
+            usage();
+            return 1;
+        }
+        if (opt.test) {
+            int n;
+            if (!matches(@"ime.demo", @"ime.demo") || !matches(@"ime.demo.panel", @"ime.demo") ||
+                matches(@"ime.demo2", @"ime.demo") || matches(@"app", @"") ||
+                ![clean(@"视频\n食品") isEqualToString:@"视频 食品"] || number("12a", n) || !number("123", n) ||
+                n != 123)
+                return 4;
+            puts("PASS: bundle matching, text sanitization, numeric arguments");
+            return 0;
+        }
+        return run(opt);
+    }
+}
