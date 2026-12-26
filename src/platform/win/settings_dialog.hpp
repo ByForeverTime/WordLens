@@ -39,7 +39,6 @@ private:
     HWND tab_ = nullptr;
     HFONT font_ = nullptr;
     HBRUSH bg_brush_ = nullptr;
-    HBRUSH bar_brush_ = nullptr;
     WNDPROC tab_orig_proc_ = nullptr;
     std::vector<HWND> tab_controls_[3];
 
