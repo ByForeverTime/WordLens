@@ -9,7 +9,8 @@ if not exist "%VCVARS%" (
 )
 set "BUILD_DIR=%TEMP%\cijing_build"
 call "%VCVARS%" >nul
-cmake -S "%~dp0" -B "%BUILD_DIR%" -DCMAKE_BUILD_TYPE=Release || exit /b 1
+rem "%~dp0" ends with a backslash which escapes the closing quote; append "." to avoid it
+cmake -S "%~dp0." -B "%BUILD_DIR%" -DCMAKE_BUILD_TYPE=Release || exit /b 1
 cmake --build "%BUILD_DIR%" || exit /b 1
 ctest --test-dir "%BUILD_DIR%" --output-on-failure || exit /b 1
 echo [cijing] Build output: %BUILD_DIR%\cijing_tests.exe
