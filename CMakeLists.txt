@@ -75,8 +75,9 @@ add_library(wordlens_app STATIC
 target_include_directories(wordlens_app PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/app)
 target_link_libraries(wordlens_app PUBLIC wordlens_core wordlens_platform)
 
-# Windows 应用层：Win32 平台实现 + 正式可执行程序
+# macOS 平台层
 if(APPLE)
+    target_sources(wordlens_tests PRIVATE tests/test_mac_ime.cpp src/platform/mac/ime/parser.cpp)
     add_library(wordlens_mac STATIC src/platform/mac/mac_overlay.mm)
     set_target_properties(wordlens_mac PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
     target_compile_options(wordlens_mac PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
@@ -84,6 +85,7 @@ if(APPLE)
         "-framework ApplicationServices" "-framework CoreGraphics")
 endif()
 
+# Windows 应用层：Win32 平台实现 + 正式可执行程序
 if(WIN32)
     add_library(wordlens_win STATIC
         src/platform/win/win_overlay.cpp
