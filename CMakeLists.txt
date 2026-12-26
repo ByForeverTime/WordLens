@@ -89,8 +89,26 @@ if(APPLE)
     target_compile_options(wordlens_mac PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
     target_link_libraries(wordlens_mac PUBLIC wordlens_app "-framework AppKit" "-framework Carbon"
         "-framework ApplicationServices" "-framework CoreGraphics")
-    add_executable(WordLens MACOSX_BUNDLE src/platform/mac/mac_main.mm)
+    # 与 Windows 共用图标源，构建时生成标准和 Retina 尺寸。
+    set(icon_dir "${CMAKE_CURRENT_BINARY_DIR}/WordLens.iconset")
+    set(icon_file "${CMAKE_CURRENT_BINARY_DIR}/WordLens.icns")
+    set(icon_source "${CMAKE_CURRENT_SOURCE_DIR}/assets/wordlens-icon.png")
+    set(icon_commands)
+    foreach(size 16 32 128 256 512)
+        math(EXPR retina "${size} * 2")
+        list(APPEND icon_commands
+            COMMAND /usr/bin/sips -z ${size} ${size} "${icon_source}" --out "${icon_dir}/icon_${size}x${size}.png"
+            COMMAND /usr/bin/sips -z ${retina} ${retina} "${icon_source}" --out "${icon_dir}/icon_${size}x${size}@2x.png")
+    endforeach()
+    add_custom_command(OUTPUT "${icon_file}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${icon_dir}"
+        ${icon_commands}
+        COMMAND /usr/bin/iconutil -c icns "${icon_dir}" -o "${icon_file}"
+        DEPENDS "${icon_source}" VERBATIM)
+    set_source_files_properties("${icon_file}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    add_executable(WordLens MACOSX_BUNDLE src/platform/mac/mac_main.mm "${icon_file}")
     set_target_properties(WordLens PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES
+        MACOSX_BUNDLE_ICON_FILE WordLens.icns
         MACOSX_BUNDLE_GUI_IDENTIFIER "org.wordlens.desktop" MACOSX_BUNDLE_BUNDLE_NAME "WordLens")
     target_compile_options(WordLens PRIVATE -fobjc-arc)
     target_link_libraries(WordLens PRIVATE wordlens_mac)
