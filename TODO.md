@@ -29,8 +29,9 @@
 ## 三、待办事项（TODO）
 
 ### P0 / P1（当前阶段）
-> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `build.bat` + 110 项单元测试（`tests/`，MSVC 19.51 实测通过）。
+> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 110 项单元测试（`tests/`，MSVC 19.51 实测通过）。
 
+- [ ] 使用 `tools/ime_probe.exe` 在本机实测微软拼音 UIA 候选读取（输入 `ship` 等，确认候选与耗时正常）
 - [ ] 用户单词本的编辑入口与默认空文件落盘（`user_wordbook.tsv` 存 `%LOCALAPPDATA%\词镜\`）
 - [ ] Win32 应用层：`RegisterHotKey`（F11/F12 + 自定义/冲突提示）、托盘图标、单实例互斥量、固定分层面板（GDI/GDI+ + `UpdateLayeredWindow`）。
 - [ ] 全局触发层：独立线程 `WH_KEYBOARD_LL`（只累积字母、不吞键）与 `WINEVENT_OUTOFCONTEXT` 极轻哨兵（关闭态仅判断是否有候选窗）。
@@ -58,5 +59,6 @@
 - `documents/架构文档.html`：可视化架构图（HTML 单页，无外部依赖）
 - `src/core/`：可移植的 C++17 核心逻辑（不依赖 Win32，必须配单元测试）
 - `src/app/`：Win32 应用层与系统适配（热键/托盘/UIA/渲染）
+- `tools/`：独立验证/运维工具（`ime_probe.cpp` 控制台候选链路探针）
 - `tests/`：零第三方框架的单元测试，`ctest` 运行
 - `TODO.md`：**本文件**，每次重大改动前后对照更新

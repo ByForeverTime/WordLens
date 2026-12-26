@@ -29,3 +29,7 @@ add_executable(cijing_tests
 )
 target_link_libraries(cijing_tests PRIVATE cijing_core)
 add_test(NAME cijing_unit_tests COMMAND cijing_tests)
+
+# 链路验证工具：控制台读取微软拼音候选（实现 ICandidateProvider 契约）
+add_executable(ime_probe tools/ime_probe.cpp)
+target_link_libraries(ime_probe PRIVATE cijing_core user32 ole32 oleaut32)
