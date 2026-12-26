@@ -22,6 +22,7 @@ public:
 
 private:
     static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
+    static LRESULT CALLBACK tabProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
     void buildUi(HWND owner);
     void loadControls();
     void apply();
@@ -36,6 +37,10 @@ private:
     std::function<void()> on_apply_;
     HWND hwnd_ = nullptr;
     HWND tab_ = nullptr;
+    HFONT font_ = nullptr;
+    HBRUSH bg_brush_ = nullptr;
+    HBRUSH bar_brush_ = nullptr;
+    WNDPROC tab_orig_proc_ = nullptr;
     std::vector<HWND> tab_controls_[3];
 
     // 常规与快捷键

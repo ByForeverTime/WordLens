@@ -70,10 +70,18 @@ $tab = [WLSettingsSmoke]::GetDlgItem($dlg, 1000)
 $children0 = [WLSettingsSmoke]::CountChildren($dlg)
 if ($tab -eq [IntPtr]::Zero) { Write-Host "[settings_smoke] tab control not found"; exit 1 }
 
-$TCM_SETCURSEL = 0x130C
-foreach ($idx in 1, 2, 0) {
-    [void][WLSettingsSmoke]::SendMessage($tab, $TCM_SETCURSEL, [IntPtr]$idx, [IntPtr]::Zero)
+# Real tab clicks generate TCN_SELCHANGE (TCM_SETCURSEL alone does not).
+$WM_LBUTTONDOWN = 0x0201
+$WM_LBUTTONUP = 0x0202
+$TCM_GETCURSEL = 0x130B
+$tabSwitchOk = $true
+foreach ($pair in @(@(1, 140), @(2, 215), @(0, 55))) {
+    $x = $pair[1]
+    [void][WLSettingsSmoke]::PostMessage($tab, $WM_LBUTTONDOWN, [IntPtr]1, [IntPtr]((14 -shl 16) -bor $x))
+    [void][WLSettingsSmoke]::PostMessage($tab, $WM_LBUTTONUP, [IntPtr]0, [IntPtr]((14 -shl 16) -bor $x))
     Start-Sleep -Milliseconds 120
+    $sel = [int][WLSettingsSmoke]::SendMessage($tab, $TCM_GETCURSEL, [IntPtr]::Zero, [IntPtr]::Zero)
+    if ($sel -ne $pair[0]) { $tabSwitchOk = $false }
 }
 
 # Click Save & Close (control id 1041).
@@ -94,5 +102,5 @@ $missing = @($keys | Where-Object { $iniText -notmatch [regex]::Escape($_) })
 $wbText = if (Test-Path $wb) { Get-Content $wb -Raw -Encoding UTF8 } else { "" }
 $templateOk = ($wbText.Contains("#zh2en") -and $wbText.Contains("#en2zh"))
 
-Write-Host "[settings_smoke] children=$children0 tab_switch=ok closed=$closed missing_keys=$($missing.Count) wordbook_template=$templateOk"
-if (-not $closed -or $missing.Count -gt 0 -or -not $templateOk) { exit 1 }
+Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk closed=$closed missing_keys=$($missing.Count) wordbook_template=$templateOk"
+if (-not $tabSwitchOk -or -not $closed -or $missing.Count -gt 0 -or -not $templateOk) { exit 1 }

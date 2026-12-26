@@ -1,6 +1,7 @@
 #include "settings_dialog.hpp"
 
 #include "app_icon.hpp"
+#include "log/log.hpp"
 #include "wordbook.hpp"
 
 #include <commctrl.h>
@@ -28,13 +29,27 @@ constexpr int kLogBrowse = 1023, kLogMaxKb = 1024;
 constexpr int kWordbookPath = 1025, kWordbookBrowse = 1026, kWordbookOpen = 1027;
 constexpr int kTickMs = 1030, kUiaActiveMs = 1031, kUiaIdleMs = 1032;
 constexpr int kEmptyHold = 1033, kGlossLimit = 1034;
-constexpr int kReset = 1040, kSave = 1041;
+constexpr int kReset = 1040, kSave = 1041, kHint = 1099;
 
 HINSTANCE hinst() { return GetModuleHandleW(nullptr); }
 
+// 与主面板 resolvePalette() 浅色主题保持一致
+constexpr COLORREF kPanelBg = RGB(0xFF, 0xFF, 0xFF);
+constexpr COLORREF kPanelBar = RGB(0xF1, 0xF4, 0xF8);
+constexpr COLORREF kPanelBorder = RGB(0xB9, 0xC3, 0xD0);
+constexpr COLORREF kPanelText = RGB(0x1E, 0x27, 0x32);
+constexpr COLORREF kPanelSub = RGB(0x54, 0x60, 0x6D);
+constexpr COLORREF kPanelAccent = RGB(0x0B, 0x5C, 0xC4);
+
 HWND addLabel(HWND parent, const wchar_t* text, int x, int y, int w = 100, int h = 22) {
-    return CreateWindowW(L"STATIC", text, WS_CHILD | WS_VISIBLE, x, y, w, h,
-                         parent, nullptr, hinst(), nullptr);
+    return CreateWindowW(L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_LEFTNOWORDWRAP | SS_NOPREFIX,
+                         x, y, w, h, parent, nullptr, hinst(), nullptr);
+}
+
+HWND addHint(HWND parent, const wchar_t* text, int x, int y, int w, int h) {
+    return CreateWindowW(L"STATIC", text, WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
+                         x, y, w, h, parent,
+                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kHint)), hinst(), nullptr);
 }
 
 HWND addGroup(HWND parent, const wchar_t* text, int x, int y, int w, int h) {
@@ -128,6 +143,22 @@ SettingsDialog::SettingsDialog(platform::UiSettings& settings, std::filesystem::
 
 SettingsDialog::~SettingsDialog() {
     if (hwnd_) DestroyWindow(hwnd_);
+    if (font_) DeleteObject(font_);
+    if (bg_brush_) DeleteObject(bg_brush_);
+    if (bar_brush_) DeleteObject(bar_brush_);
+}
+
+LRESULT CALLBACK SettingsDialog::tabProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* self = reinterpret_cast<SettingsDialog*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (msg == WM_ERASEBKGND && self && self->bar_brush_) {
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        FillRect(reinterpret_cast<HDC>(wp), &rc, self->bar_brush_);
+        return TRUE;
+    }
+    return self && self->tab_orig_proc_
+               ? CallWindowProcW(self->tab_orig_proc_, hwnd, msg, wp, lp)
+               : DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 void SettingsDialog::addToTab(int tab, HWND ctrl) {
@@ -146,16 +177,31 @@ void SettingsDialog::show(HWND owner) {
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.hIcon = loadAppIcon();
     wc.hIconSm = wc.hIcon;
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
+    bg_brush_ = CreateSolidBrush(kPanelBg);
+    bar_brush_ = CreateSolidBrush(kPanelBar);
+    wc.hbrBackground = bg_brush_;
     wc.lpszClassName = kClassName;
     RegisterClassExW(&wc);
 
     hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, kClassName, L"WordLens 设置",
                             WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                            CW_USEDEFAULT, 0, 580, 570, owner, nullptr,
+                            CW_USEDEFAULT, 0, 600, 580, owner, nullptr,
                             wc.hInstance, this);
     SetWindowLongPtrW(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+
+    // 与主面板统一字体（Microsoft YaHei UI）；控件坐标按 96 DPI 物理像素布局，
+    // 故字体使用固定 13px 高度，避免高 DPI 下字号放大而控件尺寸不变导致裁切。
+    font_ = CreateFontW(-13, 0, 0, 0, FW_NORMAL,
+                        FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                        CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH,
+                        L"Microsoft YaHei UI");
+    SendMessageW(hwnd_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
+
     buildUi(owner);
+    EnumChildWindows(hwnd_, [](HWND c, LPARAM f) -> BOOL {
+        SendMessageW(c, WM_SETFONT, static_cast<WPARAM>(f), TRUE);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(font_));
     loadControls();
     showTab(0);
 
@@ -169,137 +215,140 @@ void SettingsDialog::show(HWND owner) {
 void SettingsDialog::buildUi(HWND owner) {
     tab_ = CreateWindowW(WC_TABCONTROLW, nullptr,
                          WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
-                         8, 8, 556, 486, hwnd_,
+                         8, 8, 576, 496, hwnd_,
                          reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTab)),
                          hinst(), nullptr);
+    // 必须用 TCM_INSERTITEMW：工程未定义 UNICODE，TCM_INSERTITEM 会展开为 ANSI 版本，
+    // 把 UTF-16 字符串当 ANSI 解析导致页签文字乱码。
     TCITEMW ti{};
     ti.mask = TCIF_TEXT;
     ti.pszText = const_cast<wchar_t*>(L"常规与快捷键");
-    SendMessageW(tab_, TCM_INSERTITEM, 0, reinterpret_cast<LPARAM>(&ti));
+    SendMessageW(tab_, TCM_INSERTITEMW, 0, reinterpret_cast<LPARAM>(&ti));
     ti.pszText = const_cast<wchar_t*>(L"日志与词库");
-    SendMessageW(tab_, TCM_INSERTITEM, 1, reinterpret_cast<LPARAM>(&ti));
+    SendMessageW(tab_, TCM_INSERTITEMW, 1, reinterpret_cast<LPARAM>(&ti));
     ti.pszText = const_cast<wchar_t*>(L"高级");
-    SendMessageW(tab_, TCM_INSERTITEM, 2, reinterpret_cast<LPARAM>(&ti));
+    SendMessageW(tab_, TCM_INSERTITEMW, 2, reinterpret_cast<LPARAM>(&ti));
+    SetWindowLongPtrW(tab_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+    tab_orig_proc_ = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(
+        tab_, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&SettingsDialog::tabProc)));
 
     auto label = [&](int t, const wchar_t* text, int x, int y, int w = 100, int h = 22) {
         addToTab(t, addLabel(hwnd_, text, x, y, w, h));
+    };
+    auto hint = [&](int t, const wchar_t* text, int x, int y, int w, int h) {
+        addToTab(t, addHint(hwnd_, text, x, y, w, h));
     };
     auto group = [&](int t, const wchar_t* text, int x, int y, int w, int h) {
         addToTab(t, addGroup(hwnd_, text, x, y, w, h));
     };
 
     // ===== Tab 0：常规与快捷键 =====
-    group(0, L"外观", 24, 44, 250, 214);
-    label(0,L"主题", 36, 72, 58);
-    addToTab(0, combo_theme_ = addCombo(hwnd_, kTheme, 100, 70, 160,
+    group(0, L"外观", 24, 44, 260, 214);
+    label(0, L"主题", 36, 72, 76);
+    addToTab(0, combo_theme_ = addCombo(hwnd_, kTheme, 116, 70, 156,
                                         {L"跟随系统", L"浅色", L"暗色"}));
-    label(0, L"布局", 36, 108, 58);
-    addToTab(0, combo_layout_ = addCombo(hwnd_, kLayout, 100, 106, 160,
+    label(0, L"布局", 36, 108, 76);
+    addToTab(0, combo_layout_ = addCombo(hwnd_, kLayout, 116, 106, 156,
                                          {L"单行", L"双行"}));
-    label(0, L"字号", 36, 144, 58);
-    addToTab(0, combo_font_ = addCombo(hwnd_, kFont, 100, 142, 160,
+    label(0, L"字号", 36, 144, 76);
+    addToTab(0, combo_font_ = addCombo(hwnd_, kFont, 116, 142, 156,
                                        {L"紧凑 (14)", L"标准 (15)", L"放大 (17)"}));
-    label(0, L"英文字号", 36, 180, 58);
-    addToTab(0, combo_ratio_ = addCombo(hwnd_, kRatio, 100, 178, 160,
+    label(0, L"英文字号", 36, 180, 76);
+    addToTab(0, combo_ratio_ = addCombo(hwnd_, kRatio, 116, 178, 156,
                                         {L"0.8×", L"0.9×", L"1.0×", L"1.15×"}));
     addToTab(0, chk_numbers_ = addCheck(hwnd_, kNumbers, L"显示候选编号", 36, 212));
     addToTab(0, chk_transparent_ = addCheck(hwnd_, kTransparent, L"半透明面板", 36, 236));
 
-    group(0, L"全局热键（可加 Ctrl / Alt / Shift 修饰键）", 286, 44, 270, 214);
-    label(0,L"总开关", 298, 74, 56);
-    addToTab(0, chk_toggle_ctrl_ = addCheck(hwnd_, kToggleCtrl, L"Ctrl", 356, 74, 48));
-    addToTab(0, chk_toggle_alt_ = addCheck(hwnd_, kToggleAlt, L"Alt", 406, 74, 42));
-    addToTab(0, chk_toggle_shift_ = addCheck(hwnd_, kToggleShift, L"Shift", 448, 74, 52));
-    addToTab(0, edit_toggle_ = addEdit(hwnd_, kToggleKey, 502, 72, 44));
+    group(0, L"全局热键（可加 Ctrl / Alt / Shift 修饰键）", 296, 44, 268, 214);
+    label(0, L"总开关", 308, 74, 64);
+    addToTab(0, chk_toggle_ctrl_ = addCheck(hwnd_, kToggleCtrl, L"Ctrl", 374, 74, 48));
+    addToTab(0, chk_toggle_alt_ = addCheck(hwnd_, kToggleAlt, L"Alt", 424, 74, 42));
+    addToTab(0, chk_toggle_shift_ = addCheck(hwnd_, kToggleShift, L"Shift", 468, 74, 52));
+    addToTab(0, edit_toggle_ = addEdit(hwnd_, kToggleKey, 522, 72, 34));
 
-    label(0,L"模式切换", 298, 116, 56);
-    addToTab(0, chk_mode_ctrl_ = addCheck(hwnd_, kModeCtrl, L"Ctrl", 356, 116, 48));
-    addToTab(0, chk_mode_alt_ = addCheck(hwnd_, kModeAlt, L"Alt", 406, 116, 42));
-    addToTab(0, chk_mode_shift_ = addCheck(hwnd_, kModeShift, L"Shift", 448, 116, 52));
-    addToTab(0, edit_mode_ = addEdit(hwnd_, kModeKey, 502, 114, 44));
+    label(0, L"模式切换", 308, 116, 64);
+    addToTab(0, chk_mode_ctrl_ = addCheck(hwnd_, kModeCtrl, L"Ctrl", 374, 116, 48));
+    addToTab(0, chk_mode_alt_ = addCheck(hwnd_, kModeAlt, L"Alt", 424, 116, 42));
+    addToTab(0, chk_mode_shift_ = addCheck(hwnd_, kModeShift, L"Shift", 468, 116, 52));
+    addToTab(0, edit_mode_ = addEdit(hwnd_, kModeKey, 522, 114, 34));
 
-    addToTab(0, addLabel(hwnd_,
-                         L"支持 F1–F12；若热键被其他程序占用，\r\n"
-                         L"会自动改用键盘钩子兜底，也可在此改键。",
-                         298, 158, 246, 56));
+    hint(0, L"支持 F1–F12 与 Ctrl/Alt/Shift 组合\r\n被占用时自动改用键盘钩子兜底",
+         308, 158, 244, 52);
 
-    group(0, L"面板与行为", 24, 270, 532, 214);
-    label(0,L"默认模式", 36, 298, 70);
-    addToTab(0, combo_initial_mode_ = addCombo(hwnd_, kInitialMode, 116, 296, 180,
+    group(0, L"面板与行为", 24, 270, 540, 214);
+    label(0, L"默认模式", 36, 298, 80);
+    addToTab(0, combo_initial_mode_ = addCombo(hwnd_, kInitialMode, 124, 296, 240,
                                                {L"模式一 · IME 候选翻译",
                                                 L"模式二 · 英文前缀补全"}));
-    label(0,L"面板宽度", 36, 334, 70);
-    addToTab(0, edit_panel_width_ = addEdit(hwnd_, kPanelWidth, 116, 332, 80));
-    label(0,L"px（320–700）", 204, 334, 140);
-    label(0,L"最大行数", 36, 370, 70);
-    addToTab(0, edit_max_rows_ = addEdit(hwnd_, kMaxRows, 116, 368, 80));
-    label(0,L"行（3–10）", 204, 370, 140);
+    label(0, L"面板宽度", 36, 334, 80);
+    addToTab(0, edit_panel_width_ = addEdit(hwnd_, kPanelWidth, 124, 332, 80));
+    label(0, L"px（320–700）", 212, 334, 140);
+    label(0, L"最大行数", 36, 370, 80);
+    addToTab(0, edit_max_rows_ = addEdit(hwnd_, kMaxRows, 124, 368, 80));
+    label(0, L"行（3–10）", 212, 370, 140);
     addToTab(0, chk_click_copy_ = addCheck(hwnd_, kClickCopy, L"点击候选行复制释义", 36, 408, 240));
     label(0, L"顶栏 × 仅隐藏面板；彻底退出请右键右下角托盘图标。",
           36, 442, 500);
 
     // ===== Tab 1：日志与词库 =====
-    group(1, L"诊断日志", 24, 44, 532, 188);
+    group(1, L"诊断日志", 24, 44, 540, 188);
     addToTab(1, chk_log_ = addCheck(hwnd_, kLogEnable, L"启用诊断日志（默认关闭）", 36, 68, 260));
-    label(1,L"日志级别", 36, 102, 70);
-    addToTab(1, combo_log_level_ = addCombo(hwnd_, kLogLevel, 116, 100, 140,
+    label(1, L"日志级别", 36, 102, 80);
+    addToTab(1, combo_log_level_ = addCombo(hwnd_, kLogLevel, 124, 100, 140,
                                             {L"Error", L"Warn", L"Info", L"Debug"}));
-    label(1,L"日志路径", 36, 138, 70);
-    addToTab(1, edit_log_path_ = addEdit(hwnd_, kLogPath, 116, 136, 320));
+    label(1, L"日志路径", 36, 138, 80);
+    addToTab(1, edit_log_path_ = addEdit(hwnd_, kLogPath, 124, 136, 312));
     addToTab(1, addButton(hwnd_, kLogBrowse, L"浏览…", 444, 135, 96));
-    label(1,L"轮转上限", 36, 174, 70);
-    addToTab(1, edit_log_max_kb_ = addEdit(hwnd_, kLogMaxKb, 116, 172, 80));
-    label(1,L"KB（32–4096，超过后转为 .old）", 204, 174, 300);
+    label(1, L"轮转上限", 36, 174, 80);
+    addToTab(1, edit_log_max_kb_ = addEdit(hwnd_, kLogMaxKb, 124, 172, 80));
+    label(1, L"KB（32–4096，超过后转为 .old）", 212, 174, 300);
     label(1, L"路径留空时使用 %LOCALAPPDATA%\\WordLens\\panel.log",
           36, 200, 500);
 
-    group(1, L"用户单词本（最高优先级，命中即覆盖内置词典）", 24, 244, 532, 240);
-    addToTab(1, addLabel(hwnd_,
-                         L"UTF-8 TSV 格式，每行：方向<Tab>词语<Tab>释义[<Tab>备注]\r\n"
-                         L"方向为 zh2en 或 en2zh；# 开头为注释，文件内自带示例。",
-                         36, 270, 500, 44));
-    label(1,L"单词本路径", 36, 320, 70);
-    addToTab(1, edit_wordbook_path_ = addEdit(hwnd_, kWordbookPath, 116, 318, 320));
+    group(1, L"用户单词本（最高优先级，命中即覆盖内置词典）", 24, 244, 540, 240);
+    hint(1, L"UTF-8 TSV：方向<Tab>词语<Tab>释义[Tab 备注]\r\n"
+            L"方向 zh2en / en2zh；# 开头为注释，文件内附示例",
+         36, 270, 508, 48);
+    label(1, L"单词本路径", 36, 320, 80);
+    addToTab(1, edit_wordbook_path_ = addEdit(hwnd_, kWordbookPath, 124, 318, 312));
     addToTab(1, addButton(hwnd_, kWordbookBrowse, L"浏览…", 444, 317, 96));
-    addToTab(1, addButton(hwnd_, kWordbookOpen, L"打开 / 创建单词本", 116, 356, 180, 28));
-    addToTab(1, addLabel(hwnd_,
-                         L"留空使用默认 %LOCALAPPDATA%\\WordLens\\user_wordbook.tsv；\r\n"
-                         L"不存在时自动创建（含示例注释的空模板）。编辑保存后点「保存并关闭」即可生效。",
-                         36, 396, 500, 44));
+    addToTab(1, addButton(hwnd_, kWordbookOpen, L"打开 / 创建单词本", 124, 356, 180, 28));
+    hint(1, L"留空使用默认 %LOCALAPPDATA%\\WordLens\\user_wordbook.tsv\r\n"
+            L"不存在时自动创建空模板；保存设置后立即生效",
+         36, 396, 508, 48);
 
     // ===== Tab 2：高级 =====
-    group(2, L"刷新与读取节奏（调整后立即生效）", 24, 44, 532, 244);
-    label(2,L"主循环刷新间隔", 36, 74, 120);
-    addToTab(2, edit_tick_ms_ = addEdit(hwnd_, kTickMs, 164, 72, 80));
-    label(2,L"ms（默认 80，30–500；越小越跟手，越大越省 CPU）", 252, 74, 290);
+    group(2, L"刷新与读取节奏（调整后立即生效）", 24, 44, 540, 244);
+    label(2, L"主循环刷新间隔", 36, 74, 130);
+    addToTab(2, edit_tick_ms_ = addEdit(hwnd_, kTickMs, 174, 72, 80));
+    label(2, L"ms（80，30–500；小=跟手，大=省 CPU）", 262, 74, 290);
 
-    label(2,L"UIA 活跃轮询", 36, 114, 120);
-    addToTab(2, edit_uia_active_ms_ = addEdit(hwnd_, kUiaActiveMs, 164, 112, 80));
-    label(2,L"ms（默认 120，50–1000；打字时读取候选的间隔）", 252, 114, 290);
+    label(2, L"UIA 活跃轮询", 36, 114, 130);
+    addToTab(2, edit_uia_active_ms_ = addEdit(hwnd_, kUiaActiveMs, 174, 112, 80));
+    label(2, L"ms（120，50–1000；打字时读候选）", 262, 114, 290);
 
-    label(2,L"UIA 静止轮询", 36, 154, 120);
-    addToTab(2, edit_uia_idle_ms_ = addEdit(hwnd_, kUiaIdleMs, 164, 152, 80));
-    label(2,L"ms（默认 300，100–2000；停手后继续跟踪候选窗）", 252, 154, 290);
+    label(2, L"UIA 静止轮询", 36, 154, 130);
+    addToTab(2, edit_uia_idle_ms_ = addEdit(hwnd_, kUiaIdleMs, 174, 152, 80));
+    label(2, L"ms（300，100–2000；停手后跟踪）", 262, 154, 290);
 
-    label(2,L"空候选确认次数", 36, 194, 120);
-    addToTab(2, edit_empty_hold_ = addEdit(hwnd_, kEmptyHold, 164, 192, 80));
-    label(2,L"次（默认 3，1–10；连续读空才清屏，防闪动）", 252, 194, 290);
+    label(2, L"空候选确认次数", 36, 194, 130);
+    addToTab(2, edit_empty_hold_ = addEdit(hwnd_, kEmptyHold, 174, 192, 80));
+    label(2, L"次（3，1–10；连续读空才清屏）", 262, 194, 290);
 
-    label(2,L"每行释义条数", 36, 234, 120);
-    addToTab(2, edit_gloss_limit_ = addEdit(hwnd_, kGlossLimit, 164, 232, 80));
-    label(2,L"条（默认 3，1–6；单条候选展示的释义上限）", 252, 234, 290);
+    label(2, L"每行释义条数", 36, 234, 130);
+    addToTab(2, edit_gloss_limit_ = addEdit(hwnd_, kGlossLimit, 174, 232, 80));
+    label(2, L"条（3，1–6；单条候选释义上限）", 262, 234, 290);
 
-    group(2, L"说明", 24, 300, 532, 184);
-    addToTab(2, addLabel(hwnd_,
-                         L"• 主循环刷新决定查词与渲染频率；UIA 轮询决定读取输入法候选的频率。\r\n"
-                         L"• 若机器性能有限或输入法较卡顿，可适当调大这些间隔。\r\n"
-                         L"• 空候选确认次数越大，候选窗瞬时重建越不容易导致面板闪动，\r\n"
-                         L"  但真正结束时清屏也会略慢一点。\r\n"
-                         L"• 所有修改保存在 %LOCALAPPDATA%\\WordLens\\settings.json。",
-                         36, 326, 500, 140));
+    group(2, L"说明", 24, 300, 540, 184);
+    hint(2, L"• 主循环刷新决定查词与渲染频率；UIA 轮询决定读取候选的频率。\r\n"
+            L"• 若机器性能有限或输入法较卡顿，可适当调大这些间隔。\r\n"
+            L"• 空候选确认次数越大，候选窗重建越不容易导致面板闪动，\r\n"
+            L"  但真正结束时清屏也会略慢一点。\r\n"
+            L"• 所有修改保存在 %LOCALAPPDATA%\\WordLens\\settings.json。",
+         36, 326, 508, 140);
 
-    addButton(hwnd_, kReset, L"恢复默认", 330, 508, 110, 28);
-    addButton(hwnd_, kSave, L"保存并关闭", 450, 508, 120, 28);
+    addButton(hwnd_, kReset, L"恢复默认", 344, 518, 110, 28);
+    addButton(hwnd_, kSave, L"保存并关闭", 464, 518, 120, 28);
     (void)owner;
 }
 
@@ -442,9 +491,31 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
         return TRUE;
     }
+    if (self && (msg == WM_CTLCOLORSTATIC || msg == WM_CTLCOLORBTN)) {
+        HDC dc = reinterpret_cast<HDC>(wp);
+        SetBkMode(dc, TRANSPARENT);
+        const HWND ctrl = reinterpret_cast<HWND>(lp);
+        const int id = GetDlgCtrlID(ctrl);
+        SetTextColor(dc, id == kHint ? kPanelSub
+                       : ((GetWindowLongPtrW(ctrl, GWL_STYLE) & BS_GROUPBOX) && id == 0)
+                             ? kPanelAccent : kPanelText);
+        return reinterpret_cast<LRESULT>(GetStockObject(NULL_BRUSH));
+    }
+    if (msg == WM_ERASEBKGND && self) {
+        HDC dc = reinterpret_cast<HDC>(wp);
+        RECT rc{};
+        GetClientRect(hwnd, &rc);
+        FillRect(dc, &rc, self->bg_brush_);
+        // 顶部 3px 强调线，与主面板强调色一致
+        RECT accent{0, 0, rc.right, 3};
+        HBRUSH ab = CreateSolidBrush(kPanelAccent);
+        FillRect(dc, &accent, ab);
+        DeleteObject(ab);
+        return TRUE;
+    }
     if (msg == WM_NOTIFY && self) {
         auto* nm = reinterpret_cast<NMHDR*>(lp);
-        if (nm->idFrom == kTab && nm->code == TCN_SELCHANGE) {
+        if (nm && nm->idFrom == kTab && nm->code == TCN_SELCHANGE) {
             self->showTab(static_cast<int>(SendMessageW(self->tab_, TCM_GETCURSEL, 0, 0)));
             return 0;
         }
@@ -473,8 +544,14 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
     }
     if (msg == WM_CLOSE || msg == WM_DESTROY) {
         if (self) {
+            if (self->tab_ && self->tab_orig_proc_) {
+                SetWindowLongPtrW(self->tab_, GWLP_WNDPROC,
+                                  reinterpret_cast<LONG_PTR>(self->tab_orig_proc_));
+            }
             for (int t = 0; t < 3; ++t) self->tab_controls_[t].clear();
             self->hwnd_ = nullptr;
+            self->tab_ = nullptr;
+            self->tab_orig_proc_ = nullptr;
         }
         if (msg == WM_CLOSE) DestroyWindow(hwnd);
         return 0;
