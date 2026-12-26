@@ -54,12 +54,12 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 .\build.bat
 ```
 
-脚本会自动探测 MSVC / Windows SDK 环境，构建到 `%TEMP%\wordlens_build`（保持源码树干净），并运行单元测试。
+脚本会自动探测 MSVC / Windows SDK 环境，构建到仓库下的 `.\build`（已被 `.gitignore` 忽略，不提交到 git；可通过环境变量 `BUILD_DIR` 覆盖），并运行单元测试。
 
 ### 1. 验证输入法候选链路（当前可用）
 
 ```bat
-"%TEMP%\wordlens_build\ime_probe.exe"
+.\build\ime_probe.exe
 ```
 
 菜单回车选 `[1] 微软拼音（Windows 自带，UIA 零注入）`，然后在任意输入框用微软拼音打字，控制台实时打印拼音、候选词与 UIA 读取耗时；Ctrl+C 退出。`ime_probe` 实现了 `ICandidateProvider`，可同时验证插件契约。
@@ -67,7 +67,7 @@ Windows 上的**零注入、离线优先**双模式输入辅助工具：打字�
 ### 2. 运行单元测试
 
 ```bat
-"%TEMP%\wordlens_build\wordlens_tests.exe"
+.\build\wordlens_tests.exe
 ```
 
 目前 110 项断言全部通过（状态机、词典解析与词形还原、前缀索引、用户单词本、外部后端短路）。

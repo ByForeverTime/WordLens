@@ -1,7 +1,8 @@
 @echo off
 setlocal
 rem Self-contained MSVC + Windows SDK environment (no vcvars64.bat / reg.exe dependency).
-rem Build into %TEMP% to keep the source tree clean and avoid non-ASCII path issues in MSVC.
+rem Build outputs go to .\build inside this repository (ignored by .gitignore).
+rem Set BUILD_DIR before running to override the output directory.
 set "VS=C:\Program Files\Microsoft Visual Studio\18\Insiders"
 set "SDK=C:\Program Files (x86)\Windows Kits\10"
 if not exist "%VS%\VC\Tools\MSVC" (
@@ -20,7 +21,7 @@ set "INCLUDE=%VCROOT%\include;%SDK%\Include\%SDKVER%\ucrt;%SDK%\Include\%SDKVER%
 set "LIB=%VCROOT%\lib\x64;%SDK%\Lib\%SDKVER%\ucrt\x64;%SDK%\Lib\%SDKVER%\um\x64"
 set "PATH=%VS%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VCROOT%\bin\Hostx64\x64;%SDK%\bin\%SDKVER%\x64;%PATH%"
 set "CMAKE_MT=%SDK%\bin\%SDKVER%\x64\mt.exe"
-set "BUILD_DIR=%TEMP%\wordlens_build"
+if not defined BUILD_DIR set "BUILD_DIR=%~dp0build"
 
 rem "%~dp0" ends with a backslash which escapes the closing quote; append "." to avoid it
 cmake -S "%~dp0." -B "%BUILD_DIR%" -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release || exit /b 1
