@@ -81,12 +81,18 @@ void AppRuntime::loadDictionaryAsync(const std::filesystem::path& dict_dir) {
 void AppRuntime::syncProvider() {
     if (!provider_) return;
     const ProviderAction action = provider_lifecycle_.sync(controller_.enabled(), controller_.mode());
-    if (action == ProviderAction::Start) provider_->start();
-    else if (action == ProviderAction::Stop) provider_->stop();
+    if (action == ProviderAction::Start) {
+        services_.logDiag(L"[app] provider start");
+        provider_->start();
+    } else if (action == ProviderAction::Stop) {
+        services_.logDiag(L"[app] provider stop");
+        provider_->stop();
+    }
 }
 
 void AppRuntime::onToggleEnabled() {
     const bool now = controller_.toggleEnabled();
+    services_.logDiag(now ? L"[app] F11 -> enabled" : L"[app] F11 -> disabled");
     if (now) onShowPanel();
     else view_.hide();
     // Provider 启停由 80ms tick 中的 ProviderLifecycle 统一驱动，
@@ -94,17 +100,20 @@ void AppRuntime::onToggleEnabled() {
 }
 
 void AppRuntime::onToggleMode() {
-    controller_.toggleMode();
+    const Mode m = controller_.toggleMode();
+    services_.logDiag(m == Mode::Ime ? L"[app] F12 -> mode Ime" : L"[app] F12 -> mode Prefix");
     if (controller_.enabled()) onShowPanel();
 }
 
 void AppRuntime::onShowPanel() {
+    services_.logDiag(L"[app] show panel");
     panel_hidden_ = false;
     view_.show();
     last_render_key_.clear();
 }
 
 void AppRuntime::onHidePanel() {
+    services_.logDiag(L"[app] hide panel (top-right X)");
     panel_hidden_ = true;
     view_.hide();
 }
@@ -171,6 +180,8 @@ void AppRuntime::tick() {
     if (key == last_render_key_) return;
     last_render_key_ = std::move(key);
     current_rows_ = std::move(rows);
+    services_.logDiag(L"[app] render rows=" + std::to_wstring(current_rows_.size()) +
+                      L" comp=" + composition + (mode == Mode::Ime ? L" (Ime)" : L" (Prefix)"));
     view_.render(current_rows_, composition, mode, settings_, services_.isSystemDark());
 }
 

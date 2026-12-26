@@ -34,6 +34,7 @@ public:
     void unregisterHotkeys() override;
     bool initTray(const TrayCallbacks& cb) override;
     void showNotice(const std::wstring& msg) override;
+    void logDiag(const std::wstring& line) override;
     void setClipboard(const std::wstring& text) override;
     bool isSystemDark() const override;
     std::unique_ptr<ICandidateProvider> createCandidateProvider() override;

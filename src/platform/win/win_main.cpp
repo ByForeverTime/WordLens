@@ -7,6 +7,7 @@
 
 #include "../../app/app_runtime.hpp"
 #include "../platform.hpp"
+#include "diag_log.hpp"
 #include "settings_dialog.hpp"
 #include "win_overlay.hpp"
 #include "win_platform.hpp"
@@ -49,7 +50,20 @@ fs::path localAppDataDir() {
 }
 } // namespace
 
+namespace {
+LONG WINAPI crashFilter(PEXCEPTION_POINTERS info) {
+    if (info && info->ExceptionRecord) {
+        wordlens::platform::win::diagLog(L"[crash] code=0x%08x addr=%p",
+                                          info->ExceptionRecord->ExceptionCode,
+                                          info->ExceptionRecord->ExceptionAddress);
+    }
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+} // namespace
+
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    SetUnhandledExceptionFilter(&crashFilter);
+    wordlens::platform::win::diagLog(L"[boot] WordLens start");
     enableDpiAwareness();
 
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"WordLensSingleInstance");

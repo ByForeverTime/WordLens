@@ -38,6 +38,8 @@ private:
     bool dragging_ = false;
     POINT drag_offset_{};
     POINT drag_start_{};
+    int pressed_hit_ = -2;       // -2=无按下, -1=拖动区, >=0=按钮/候选行
+    ULONGLONG shown_at_ = 0;     // 面板显示时刻，防刚弹出即误触 ×
     int flash_row_ = -1;
 
     std::vector<DisplayRow> rows_;

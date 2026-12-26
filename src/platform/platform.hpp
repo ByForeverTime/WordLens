@@ -100,6 +100,7 @@ public:
     virtual void unregisterHotkeys() = 0;
     virtual bool initTray(const TrayCallbacks& cb) = 0;
     virtual void showNotice(const std::wstring& msg) = 0;
+    virtual void logDiag(const std::wstring& line) = 0;
     virtual void setClipboard(const std::wstring& text) = 0;
     virtual bool isSystemDark() const = 0;
     virtual std::unique_ptr<ICandidateProvider> createCandidateProvider() = 0;

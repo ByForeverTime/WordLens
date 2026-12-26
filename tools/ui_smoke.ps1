@@ -13,6 +13,9 @@ public static class WordLensSmoke {
     public static extern int GetClassName(IntPtr hWnd, StringBuilder sb, int maxCount);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT rc);
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")]
     public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wp, IntPtr lp,
         uint flags, uint timeout, out IntPtr result);
@@ -61,6 +64,17 @@ for ($t = 0; $t -lt 2 -and -not [WordLensSmoke]::IsWindowVisible($overlay); $t++
     Start-Sleep -Milliseconds 200
 }
 $visible = [WordLensSmoke]::IsWindowVisible($overlay)
-Write-Host "[ui_smoke] rounds=$Rounds failures=$failures overlay_visible=$visible"
-if ($failures -gt 0 -or -not $visible) { exit 1 }
+
+# Click-confirm check: down on X area, release elsewhere must NOT hide the panel
+$rc = New-Object WordLensSmoke+RECT
+[void][WordLensSmoke]::GetClientRect($overlay, [ref]$rc)
+$xDown = $rc.Right - 24
+$downLp = [IntPtr](($xDown -band 0xFFFF) -bor ((15 -band 0xFFFF) -shl 16))
+$upLp = [IntPtr](5 -bor (5 -shl 16))
+[void][WordLensSmoke]::PostMessage($overlay, 0x0201, [IntPtr]0, $downLp)
+[void][WordLensSmoke]::PostMessage($overlay, 0x0202, [IntPtr]0, $upLp)
+Start-Sleep -Milliseconds 150
+$afterDragOff = [WordLensSmoke]::IsWindowVisible($overlay)
+Write-Host "[ui_smoke] rounds=$Rounds failures=$failures overlay_visible=$visible click_confirm_ok=$afterDragOff"
+if ($failures -gt 0 -or -not $visible -or -not $afterDragOff) { exit 1 }
 exit 0

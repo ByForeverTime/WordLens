@@ -61,6 +61,7 @@ if(WIN32)
         src/platform/win/ime_monitor.cpp
         src/platform/win/ms_pinyin_provider.cpp
         src/platform/win/settings_dialog.cpp
+        src/platform/win/diag_log.cpp
     )
     target_include_directories(wordlens_win PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/win)
     target_compile_definitions(wordlens_win PUBLIC NOMINMAX)
