@@ -122,7 +122,11 @@ public:
     }
     bool initTray(const TrayCallbacks&) override {
         item_ = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-        item_.button.title = @"词镜";
+        NSImage* icon = [NSApp.applicationIconImage copy];
+        icon.size = NSMakeSize(18, 18);
+        item_.button.image = icon;
+        item_.button.toolTip = @"WordLens · 词镜";
+        if (!icon) item_.button.title = @"词镜";
         target_.action = ^(NSInteger tag) { perform(tag); };
         NSMenu* menu = [[NSMenu alloc] initWithTitle:@"WordLens"];
         NSInteger tag = 0;
