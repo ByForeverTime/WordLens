@@ -5,8 +5,8 @@ namespace wordlens::test {
 // 小型 UTF-8 样本，用于单元测试真实走解析逻辑，不依赖外部词典文件
 inline const char* kSampleCcCedict =
     "# CC-CEDICT sample\n"
-    "视频 視頻 [shi4 pin2] /video; footage/(计算机) video clip/\n"
-    "适配 適配 [shi4 pei4] /fit; adapt/compatible/\n";
+    "視頻 视频 [shi4 pin2] /video; footage/(计算机) video clip/\n"
+    "適配 适配 [shi4 pei4] /fit; adapt/compatible/\n";
 
 inline const char* kSampleEcdictCsv =
     "word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,exchange,detail\n"

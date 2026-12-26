@@ -202,7 +202,10 @@ void LocalDictionary::loadCcCedictText(const std::string& utf8_text) {
 
         const size_t sp = line.find(' ');
         if (sp == std::string::npos) continue;
-        const std::wstring simp = utf8ToWide(line.substr(0, sp));
+        // CC-CEDICT 格式为「繁体 简体 [拼音] /释义/」，取第二个字段（简体）作为查询 key
+        const size_t sp2 = line.find(' ', sp + 1);
+        if (sp2 == std::string::npos) continue;
+        const std::wstring simp = utf8ToWide(line.substr(sp + 1, sp2 - sp - 1));
         const size_t lb = line.find('[');
         const size_t rb = line.find(']', lb == std::string::npos ? 0 : lb);
         if (lb == std::string::npos || rb == std::string::npos || rb <= lb) continue;
@@ -263,6 +266,7 @@ void LocalDictionary::loadEcdictCsvText(const std::string& utf8_text) {
         entry.frq = ci_frq >= 0 ? parseInt64(get(ci_frq)) : 0;
         entry.bnc = ci_bnc >= 0 ? parseInt64(get(ci_bnc)) : 0;
         entry.collins = ci_collins >= 0 ? static_cast<int>(parseInt64(get(ci_collins))) : 0;
+
         en_entries_[utf8ToWide(word)] = std::move(entry);
 
         // ECDICT exchange: "ships:p / shipped:d / shipping:i" -> 变形映射到原型 word
@@ -384,8 +388,12 @@ std::vector<GlossEntry> LocalDictionary::prefixLookup(const std::wstring& prefix
         const std::wstring word = utf8ToWide(*it);
         const auto* entry = findEnEntry(word);
         const double freq = entry ? freqScore(entry->frq, entry->bnc, entry->collins) : 0.0;
-        const double exact = (*it == p) ? 1.0 : 1.0 / (1.0 + 0.02 * (it->size() - p.size()));
-        const double score = 0.6 * freq + 0.2 * exact + 0.2 * (entry && entry->collins > 0 ? 1.0 : 0.0);
+        const bool full_match = (*it == p);
+        const double exact = full_match ? 1.0 : 1.0 / (1.0 + 0.02 * (it->size() - p.size()));
+        // 完全匹配优先（输入 spin 时 spin 本身应排第一），其余按词频与长度贴合度排序
+        const double score = 0.4 * freq + 0.3 * exact
+                           + 0.15 * (entry && entry->collins > 0 ? 1.0 : 0.0)
+                           + (full_match ? 0.5 : 0.0);
         out.push_back(GlossEntry{word, score, L"prefix"});
     }
     std::sort(out.begin(), out.end(), [](const GlossEntry& a, const GlossEntry& b) {

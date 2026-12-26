@@ -425,8 +425,25 @@ private:
     std::thread worker_;
 };
 
-std::wstring tryLoadDict(wordlens::LocalDictionary& dict, const std::wstring& dir) {
-    auto loadIfExists = [&](const std::wstring& name, bool is_cedict) {
+std::wstring exeDirectory() {
+    wchar_t buf[MAX_PATH] = {};
+    const DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    const std::wstring p(buf, n);
+    const size_t slash = p.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? std::wstring() : p.substr(0, slash);
+}
+
+// 依次尝试：exe 同级 dict/、exe 上级 dict/（适配 ./build/ime_probe.exe）、当前工作目录 dict/
+std::wstring tryLoadDict(wordlens::LocalDictionary& dict) {
+    std::vector<std::wstring> dirs;
+    const std::wstring exe = exeDirectory();
+    if (!exe.empty()) {
+        dirs.push_back(exe + L"\\dict\\");
+        dirs.push_back(exe + L"\\..\\dict\\");
+    }
+    dirs.push_back(L"dict\\");
+
+    auto loadIfExists = [&](const std::wstring& dir, const std::wstring& name, bool is_cedict) {
         char buf[1024];
         WideCharToMultiByte(CP_UTF8, 0, (dir + name).c_str(), -1, buf, sizeof(buf), nullptr, nullptr);
         const std::filesystem::path p(buf);
@@ -435,19 +452,66 @@ std::wstring tryLoadDict(wordlens::LocalDictionary& dict, const std::wstring& di
         else dict.loadEcdictCsv(p);
         return true;
     };
-    const bool a = loadIfExists(L"cedict.txt", true);
-    const bool b = loadIfExists(L"ecdict.csv", false);
-    if (a || b) dict.buildPrefixIndex();
-    return (a || b) ? L"已加载本地词典" : L"未找到 dict/ 下的词典，仅显示候选";
+    for (const auto& dir : dirs) {
+        const bool a = loadIfExists(dir, L"cedict.txt", true);
+        const bool b = loadIfExists(dir, L"ecdict.csv", false);
+        if (a || b) {
+            dict.buildPrefixIndex();
+            return L"已加载本地词典（" + dir + L"）";
+        }
+    }
+    return L"未找到 dict/ 下的词典，仅显示候选";
+}
+
+int runSelfTest() {
+    const auto t0 = std::chrono::steady_clock::now();
+    wordlens::LocalDictionary dict;
+    wordlens::UserWordbook wb;
+    wordlens::Translator translator(dict, &wb);
+    const std::wstring status = tryLoadDict(dict);
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t0).count();
+    std::cout << "[selftest] " << wideToUtf8(status) << " (" << elapsed << "ms)\n";
+    std::cout << "[selftest] 词条数: zh=" << dict.zhEntryCount()
+              << " en=" << dict.enEntryCount()
+              << " prefix=" << dict.prefixWordCount() << "\n";
+
+    wordlens::CandidateSnapshot snap;
+    snap.revision = 1;
+    snap.ime_id = L"ms-pinyin";
+    snap.composition = L"ship";
+    snap.candidates = {L"视频", L"适配", L"ship", L"船舶", L"你好"};
+    std::cout << "[selftest] 模式一 renderIme(composition=ship):\n";
+    const auto rows = translator.renderIme(snap, 7);
+    for (size_t i = 0; i < rows.size(); ++i) {
+        std::cout << "  " << (i + 1) << ". " << wideToUtf8(rows[i].source_text)
+                  << " -> " << wideToUtf8(rows[i].gloss)
+                  << wideToUtf8(rows[i].tag) << "\n";
+    }
+    std::cout << "[selftest] 模式二 renderPrefix(spin):\n";
+    const auto prefix_rows = translator.renderPrefix(L"spin", 7);
+    for (size_t i = 0; i < prefix_rows.size(); ++i) {
+        std::cout << "  " << (i + 1) << ". " << wideToUtf8(prefix_rows[i].source_text)
+                  << " -> " << wideToUtf8(prefix_rows[i].gloss)
+                  << wideToUtf8(prefix_rows[i].tag) << "\n";
+    }
+    const bool ok = dict.zhEntryCount() > 0 && dict.enEntryCount() > 0 &&
+                    !rows.empty() && !prefix_rows.empty();
+    std::cout << "[selftest] " << (ok ? "PASS" : "FAIL: 请检查 dict/ 下的词典文件") << "\n";
+    return ok ? 0 : 1;
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
+    bool selftest = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::string(argv[i]) == "--debug") g_debug = true;
+        const std::string arg(argv[i]);
+        if (arg == "--debug") g_debug = true;
+        else if (arg == "--selftest") selftest = true;
     }
+    if (selftest) return runSelfTest();
     std::cout << "=== WordLens · 输入法候选链路验证工具 (ime_probe) ===\n";
     std::cout << "可用输入法适配器（通过 ICandidateProvider 接口接入）：\n";
     std::cout << "  [1] 微软拼音（Windows 自带，UIA 零注入，默认）\n";
@@ -462,7 +526,7 @@ int main(int argc, char** argv) {
 
     wordlens::LocalDictionary dict;
     wordlens::UserWordbook wb;
-    const std::wstring dict_status = tryLoadDict(dict, L"dict/");
+    const std::wstring dict_status = tryLoadDict(dict);
     wordlens::Translator translator(dict, &wb);
 
     std::cout << "[ime_probe] " << wideToUtf8(dict_status)
