@@ -6,8 +6,8 @@
 #include <algorithm>
 #include <string>
 
-using cijing::LocalDictionary;
-using namespace cijing::test;
+using wordlens::LocalDictionary;
+using namespace wordlens::test;
 
 void test_dictionary() {
     LocalDictionary dict;

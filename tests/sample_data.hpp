@@ -1,6 +1,6 @@
 #pragma once
 
-namespace cijing::test {
+namespace wordlens::test {
 
 // 小型 UTF-8 样本，用于单元测试真实走解析逻辑，不依赖外部词典文件
 inline const char* kSampleCcCedict =
@@ -15,4 +15,4 @@ inline const char* kSampleEcdictCsv =
     "spine,/spaɪn/,backbone,脊柱; 书脊,n,2,0,,O,6000,spines:p,\n"
     "spindle,/ˈspɪndl/,rod,纺锤; 主轴,n,1,0,,O,2000,spindles:p,\n";
 
-} // namespace cijing::test
+} // namespace wordlens::test

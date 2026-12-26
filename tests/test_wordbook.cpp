@@ -8,15 +8,15 @@
 #include <string>
 #include <vector>
 
-using cijing::CandidateSnapshot;
-using cijing::Direction;
-using cijing::ExternalBackend;
-using cijing::GlossEntry;
-using cijing::LocalDictionary;
-using cijing::Translator;
-using cijing::UserWordbook;
-using cijing::WordbookEntry;
-using namespace cijing::test;
+using wordlens::CandidateSnapshot;
+using wordlens::Direction;
+using wordlens::ExternalBackend;
+using wordlens::GlossEntry;
+using wordlens::LocalDictionary;
+using wordlens::Translator;
+using wordlens::UserWordbook;
+using wordlens::WordbookEntry;
+using namespace wordlens::test;
 
 void test_wordbook() {
     // 默认为空，不干扰任何查询

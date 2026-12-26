@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace cijing {
+namespace wordlens {
 namespace {
 
 bool containsCjk(const std::wstring& s) {
@@ -141,4 +141,4 @@ std::vector<DisplayRow> Translator::renderPrefix(const std::wstring& letters,
     return rows;
 }
 
-} // namespace cijing
+} // namespace wordlens

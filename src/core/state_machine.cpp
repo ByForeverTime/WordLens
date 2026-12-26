@@ -1,6 +1,6 @@
 #include "state_machine.hpp"
 
-namespace cijing {
+namespace wordlens {
 
 AppController::AppController(bool sentinel_while_off, Mode initial_mode)
     : enabled_(false),
@@ -69,4 +69,4 @@ void AppController::clearSession() {
     letters_.clear();
 }
 
-} // namespace cijing
+} // namespace wordlens

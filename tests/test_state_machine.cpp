@@ -5,9 +5,9 @@
 #include <string>
 #include <vector>
 
-using cijing::AppController;
-using cijing::CandidateSnapshot;
-using cijing::Mode;
+using wordlens::AppController;
+using wordlens::CandidateSnapshot;
+using wordlens::Mode;
 
 void test_state_machine() {
     AppController ctl;

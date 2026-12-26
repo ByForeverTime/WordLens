@@ -1,4 +1,4 @@
-// 词镜 · 输入法候选链路验证工具（控制台，零注入，零第三方库）
+// WordLens · 输入法候选链路验证工具（控制台，零注入，零第三方库）
 // 目的：验证「用户输入 -> UIA 读到微软拼音候选 -> 翻译渲染」整条链路。
 // 实现 ICandidateProvider 接口，同时用于验证插件契约。
 #include <windows.h>
@@ -233,12 +233,12 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
 }
 
 // ---------- 实现 ICandidateProvider 契约 ----------
-class MsPinyinUiaProvider : public cijing::ICandidateProvider {
+class MsPinyinUiaProvider : public wordlens::ICandidateProvider {
 public:
-    cijing::ProviderInfo info() const override {
-        return {L"ms-pinyin", L"微软拼音（UIA 零注入）", cijing::CAP_COMPOSITION};
+    wordlens::ProviderInfo info() const override {
+        return {L"ms-pinyin", L"微软拼音（UIA 零注入）", wordlens::CAP_COMPOSITION};
     }
-    bool init(const cijing::ProviderContext&) override { return true; }
+    bool init(const wordlens::ProviderContext&) override { return true; }
 
     void start() override {
         if (running_.load()) return;
@@ -249,7 +249,7 @@ public:
         running_.store(false);
         if (worker_.joinable()) worker_.join();
     }
-    cijing::CandidateSnapshot poll() const noexcept override {
+    wordlens::CandidateSnapshot poll() const noexcept override {
         std::lock_guard<std::mutex> lk(mu_);
         return latest_;
     }
@@ -285,7 +285,7 @@ private:
                 if (ok && !items.empty()) {
                     had_items = true;
                     std::lock_guard<std::mutex> lk(mu_);
-                    cijing::CandidateSnapshot s;
+                    wordlens::CandidateSnapshot s;
                     s.revision = ++revision_;
                     s.ime_id = L"ms-pinyin";
                     s.composition = typedText();
@@ -297,7 +297,7 @@ private:
                         clearTyped();
                     }
                     std::lock_guard<std::mutex> lk(mu_);
-                    latest_ = cijing::CandidateSnapshot{};
+                    latest_ = wordlens::CandidateSnapshot{};
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(active ? 120 : 500));
             } else {
@@ -312,11 +312,11 @@ private:
     std::atomic<int> last_read_ms_{0};
     uint64_t revision_ = 0;
     mutable std::mutex mu_;
-    cijing::CandidateSnapshot latest_;
+    wordlens::CandidateSnapshot latest_;
     std::thread worker_;
 };
 
-std::wstring tryLoadDict(cijing::LocalDictionary& dict, const std::wstring& dir) {
+std::wstring tryLoadDict(wordlens::LocalDictionary& dict, const std::wstring& dir) {
     auto loadIfExists = [&](const std::wstring& name, bool is_cedict) {
         char buf[1024];
         WideCharToMultiByte(CP_UTF8, 0, (dir + name).c_str(), -1, buf, sizeof(buf), nullptr, nullptr);
@@ -336,7 +336,7 @@ std::wstring tryLoadDict(cijing::LocalDictionary& dict, const std::wstring& dir)
 
 int main() {
     SetConsoleOutputCP(CP_UTF8);
-    std::cout << "=== 词镜 · 输入法候选链路验证工具 (ime_probe) ===\n";
+    std::cout << "=== WordLens · 输入法候选链路验证工具 (ime_probe) ===\n";
     std::cout << "可用输入法适配器（通过 ICandidateProvider 接口接入）：\n";
     std::cout << "  [1] 微软拼音（Windows 自带，UIA 零注入，默认）\n";
     std::cout << "  [2] 其他输入法（TODO：尚未实现，可通过插件接入）\n";
@@ -348,10 +348,10 @@ int main() {
         return 0;
     }
 
-    cijing::LocalDictionary dict;
-    cijing::UserWordbook wb;
+    wordlens::LocalDictionary dict;
+    wordlens::UserWordbook wb;
     const std::wstring dict_status = tryLoadDict(dict, L"dict/");
-    cijing::Translator translator(dict, &wb);
+    wordlens::Translator translator(dict, &wb);
 
     std::cout << "[ime_probe] " << wideToUtf8(dict_status)
               << "；已安装 WH_KEYBOARD_LL，并在后台线程通过 UIA 读取候选。\n";
@@ -359,7 +359,7 @@ int main() {
 
     startKeyboardTracker();
     MsPinyinUiaProvider provider;
-    provider.init(cijing::ProviderContext{});
+    provider.init(wordlens::ProviderContext{});
     provider.start();
 
     uint64_t last_rev = 0;

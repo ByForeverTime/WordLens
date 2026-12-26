@@ -6,13 +6,13 @@
 #include <memory>
 #include <string>
 
-using cijing::CandidateSnapshot;
-using cijing::Direction;
-using cijing::ExternalBackend;
-using cijing::GlossEntry;
-using cijing::LocalDictionary;
-using cijing::Translator;
-using namespace cijing::test;
+using wordlens::CandidateSnapshot;
+using wordlens::Direction;
+using wordlens::ExternalBackend;
+using wordlens::GlossEntry;
+using wordlens::LocalDictionary;
+using wordlens::Translator;
+using namespace wordlens::test;
 
 void test_translator() {
     LocalDictionary dict;

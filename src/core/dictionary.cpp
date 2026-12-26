@@ -7,7 +7,7 @@
 #include <sstream>
 #include <unordered_set>
 
-namespace cijing {
+namespace wordlens {
 namespace {
 
 std::wstring utf8ToWide(const std::string& s) {
@@ -396,4 +396,4 @@ std::vector<GlossEntry> LocalDictionary::prefixLookup(const std::wstring& prefix
     return out;
 }
 
-} // namespace cijing
+} // namespace wordlens

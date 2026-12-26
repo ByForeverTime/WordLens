@@ -5,7 +5,7 @@
 
 #include "types.hpp"
 
-namespace cijing {
+namespace wordlens {
 
 // F11 总开关 + F12 模式二选一 + 双模式门控 + revision 去重。
 // 纯逻辑、不依赖 Win32，保证热键与模式语义可被单元测试锁定。
@@ -46,4 +46,4 @@ private:
     std::wstring letters_;
 };
 
-} // namespace cijing
+} // namespace wordlens

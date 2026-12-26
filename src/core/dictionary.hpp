@@ -8,7 +8,7 @@
 
 #include "types.hpp"
 
-namespace cijing {
+namespace wordlens {
 
 struct EnEntry {
     std::wstring phonetic;
@@ -52,4 +52,4 @@ private:
     std::vector<std::string> prefix_words_;                    // 升序规范英文词
 };
 
-} // namespace cijing
+} // namespace wordlens

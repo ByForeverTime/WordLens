@@ -1,17 +1,30 @@
 @echo off
 setlocal
-rem Build into an ASCII temp dir: MSVC link.exe fails to write PDBs under non-ASCII paths (LNK1201).
-set "VCVARS=C:\Program Files\Microsoft Visual Studio\18\Insiders\VC\Auxiliary\Build\vcvars64.bat"
-if not exist "%VCVARS%" (
-  echo [cijing] vcvars64.bat not found at default VS Insiders path.
-  echo [cijing] Please run from a Visual Studio Developer Command Prompt instead.
+rem Self-contained MSVC + Windows SDK environment (no vcvars64.bat / reg.exe dependency).
+rem Build into %TEMP% to keep the source tree clean and avoid non-ASCII path issues in MSVC.
+set "VS=C:\Program Files\Microsoft Visual Studio\18\Insiders"
+set "SDK=C:\Program Files (x86)\Windows Kits\10"
+if not exist "%VS%\VC\Tools\MSVC" (
+  echo [wordlens] MSVC toolset not found at "%VS%".
+  echo [wordlens] Edit VS path in build.bat or run from a Developer Command Prompt.
   exit /b 1
 )
-set "BUILD_DIR=%TEMP%\cijing_build"
-call "%VCVARS%" >nul
+set "VCROOT="
+for /d %%V in ("%VS%\VC\Tools\MSVC\*") do set "VCROOT=%%V"
+set "SDKVER="
+for /d %%S in ("%SDK%\Include\*") do set "SDKVER=%%~nxS"
+if not defined VCROOT (echo [wordlens] MSVC version dir not found & exit /b 1)
+if not defined SDKVER (echo [wordlens] Windows SDK version dir not found & exit /b 1)
+
+set "INCLUDE=%VCROOT%\include;%SDK%\Include\%SDKVER%\ucrt;%SDK%\Include\%SDKVER%\um;%SDK%\Include\%SDKVER%\shared;%SDK%\Include\%SDKVER%\winrt"
+set "LIB=%VCROOT%\lib\x64;%SDK%\Lib\%SDKVER%\ucrt\x64;%SDK%\Lib\%SDKVER%\um\x64"
+set "PATH=%VS%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VCROOT%\bin\Hostx64\x64;%SDK%\bin\%SDKVER%\x64;%PATH%"
+set "CMAKE_MT=%SDK%\bin\%SDKVER%\x64\mt.exe"
+set "BUILD_DIR=%TEMP%\wordlens_build"
+
 rem "%~dp0" ends with a backslash which escapes the closing quote; append "." to avoid it
-cmake -S "%~dp0." -B "%BUILD_DIR%" -DCMAKE_BUILD_TYPE=Release || exit /b 1
+cmake -S "%~dp0." -B "%BUILD_DIR%" -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release || exit /b 1
 cmake --build "%BUILD_DIR%" || exit /b 1
 ctest --test-dir "%BUILD_DIR%" --output-on-failure || exit /b 1
-echo [cijing] Build output: %BUILD_DIR%\cijing_tests.exe
+echo [wordlens] outputs in %BUILD_DIR%
 endlocal

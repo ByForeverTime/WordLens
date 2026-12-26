@@ -10,7 +10,7 @@
 #include "types.hpp"
 #include "wordbook.hpp"
 
-namespace cijing {
+namespace wordlens {
 
 // 可插拔翻译后端：本地词库、HTTP API、AI 大模型、自定义词库均实现此接口。
 // 同步 lookup 契约 <10ms；异步后端由宿主调度，结果回调须携带触发时的 revision。
@@ -65,4 +65,4 @@ private:
     std::vector<std::shared_ptr<IDictionaryBackend>> backends_;
 };
 
-} // namespace cijing
+} // namespace wordlens

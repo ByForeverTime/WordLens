@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-namespace cijing {
+namespace wordlens {
 
 // 严格二选一，不做自动模式判定
 enum class Mode : int {
@@ -38,4 +38,4 @@ struct DisplayRow {
     std::wstring tag;          // 外部后端标记："" / "≈" / "AI"
 };
 
-} // namespace cijing
+} // namespace wordlens

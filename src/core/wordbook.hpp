@@ -8,7 +8,7 @@
 
 #include "types.hpp"
 
-namespace cijing {
+namespace wordlens {
 
 struct WordbookEntry {
     std::wstring word;
@@ -45,4 +45,4 @@ private:
     std::unordered_map<std::wstring, WordbookEntry> entries_;
 };
 
-} // namespace cijing
+} // namespace wordlens

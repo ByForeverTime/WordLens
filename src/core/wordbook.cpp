@@ -4,7 +4,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace cijing {
+namespace wordlens {
 namespace {
 
 std::wstring utf8ToWide(const std::string& s) {
@@ -184,7 +184,7 @@ std::string UserWordbook::saveToText() const {
     for (const auto& kv : entries_) keys.push_back(kv.first);
     std::sort(keys.begin(), keys.end());
 
-    std::string out = "# cijing user wordbook (UTF-8 TSV): dir\\tword\\tgloss[\\tnote]\n";
+    std::string out = "# wordlens user wordbook (UTF-8 TSV): dir\\tword\\tgloss[\\tnote]\n";
     for (const auto& key : keys) {
         const auto& e = entries_.at(key);
         const bool is_en = key.compare(0, 3, L"en|") == 0;
@@ -213,4 +213,4 @@ bool UserWordbook::save(const std::filesystem::path& path) const {
     return static_cast<bool>(out);
 }
 
-} // namespace cijing
+} // namespace wordlens

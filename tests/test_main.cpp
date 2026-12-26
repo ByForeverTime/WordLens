@@ -11,7 +11,7 @@ int main() {
     test_translator();
     test_wordbook();
 
-    std::cout << "[cijing] checks=" << cijing::test::checks
-              << ", failures=" << cijing::test::failures << "\n";
-    return cijing::test::failures == 0 ? 0 : 1;
+    std::cout << "[wordlens] checks=" << wordlens::test::checks
+              << ", failures=" << wordlens::test::failures << "\n";
+    return wordlens::test::failures == 0 ? 0 : 1;
 }

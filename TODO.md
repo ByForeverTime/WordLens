@@ -1,4 +1,4 @@
-# 词镜 · 项目必要事项清单
+# WordLens · 项目必要事项清单
 
 > 本文件是仓库的**长期记忆**：记录已确定的产品约束、架构决策与待办事项。
 > 每次重大改动前先对照本文件，避免偏离约束或遗忘待办；完成后更新勾选状态并按要求提交 commit。
@@ -32,7 +32,7 @@
 > 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 110 项单元测试（`tests/`，MSVC 19.51 实测通过）。
 
 - [ ] 使用 `tools/ime_probe.exe` 在本机实测微软拼音 UIA 候选读取（输入 `ship` 等，确认候选与耗时正常）
-- [ ] 用户单词本的编辑入口与默认空文件落盘（`user_wordbook.tsv` 存 `%LOCALAPPDATA%\词镜\`）
+- [ ] 用户单词本的编辑入口与默认空文件落盘（`user_wordbook.tsv` 存 `%LOCALAPPDATA%\WordLens\`）
 - [ ] Win32 应用层：`RegisterHotKey`（F11/F12 + 自定义/冲突提示）、托盘图标、单实例互斥量、固定分层面板（GDI/GDI+ + `UpdateLayeredWindow`）。
 - [ ] 全局触发层：独立线程 `WH_KEYBOARD_LL`（只累积字母、不吞键）与 `WINEVENT_OUTOFCONTEXT` 极轻哨兵（关闭态仅判断是否有候选窗）。
 - [ ] 模式一内置适配器：`MsPinyinProvider`，后台 STA 线程 UIA 限深/AutomationId 双策略读取微软拼音候选；F11 开启时立即补读一次。

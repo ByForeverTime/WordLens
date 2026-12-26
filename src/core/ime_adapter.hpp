@@ -5,7 +5,7 @@
 
 #include "types.hpp"
 
-namespace cijing {
+namespace wordlens {
 
 enum ProviderCap : uint32_t {
     CAP_NONE         = 0,
@@ -41,4 +41,4 @@ public:
     virtual CandidateSnapshot poll() const noexcept = 0;
 };
 
-} // namespace cijing
+} // namespace wordlens
