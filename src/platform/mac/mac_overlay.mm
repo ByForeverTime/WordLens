@@ -18,6 +18,14 @@ NSString* text(const std::wstring& s) {
                                 encoding:NSUTF32LittleEndianStringEncoding] ?: @"";
 }
 
+std::wstring shortcut(HotkeyBinding binding) {
+    std::wstring result;
+    if (binding.ctrl) result += L"⌃";
+    if (binding.alt) result += L"⌥";
+    if (binding.shift) result += L"⇧";
+    return result + formatHotkey(HotkeyBinding{binding.key});
+}
+
 NSColor* color(uint32_t rgb) {
     return [NSColor colorWithSRGBRed:(rgb >> 16 & 255) / 255.0 green:(rgb >> 8 & 255) / 255.0
                                blue:(rgb & 255) / 255.0 alpha:1];
@@ -155,7 +163,7 @@ NSRect frameFor(NSPoint anchor, NSSize size) {
         label(text(row.tag + row.gloss), NSMakeRect(x + offset, two ? y + h / 2 : y, available - offset,
                                                    two ? h / 2 : h), gloss, row.tag == L"★" ? p.accent : p.en);
     }
-    auto keys = formatHotkey(settings.toggle_key) + L" 开关 · " + formatHotkey(settings.mode_key) + L" 切换模式";
+    auto keys = shortcut(settings.toggle_key) + L" 开关 · " + shortcut(settings.mode_key) + L" 切换模式";
     label(text(keys), NSMakeRect(kPad, footerY, w - 2 * kPad - 64, kFooter), small, p.sub);
     label(@"离线词典", NSMakeRect(w - kPad - 60, footerY, 60, kFooter), small, p.sub, NSTextAlignmentRight);
     [NSGraphicsContext restoreGraphicsState];

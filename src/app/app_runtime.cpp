@@ -77,6 +77,10 @@ void AppRuntime::applySettings(const std::filesystem::path& data_dir) {
     controller_.setEmptyHoldTicks(static_cast<size_t>(settings_.empty_hold_ticks));
     reloadWordbook(data_dir);
     last_render_key_.clear();
+    // 立即更新底栏，不等待下一次输入，也不额外消费候选快照。
+    if (controller_.enabled() && !panel_hidden_ && view_.visible()) {
+        view_.render(current_rows_, current_composition_, controller_.mode(), settings_, services_.isSystemDark());
+    }
 }
 
 void AppRuntime::ensureDictionaryLoaded() {
@@ -215,6 +219,7 @@ void AppRuntime::tick() {
     if (key == last_render_key_) return;
     last_render_key_ = std::move(key);
     current_rows_ = std::move(rows);
+    current_composition_ = composition;
     services_.logDiag(L"[app] render rows=" + std::to_wstring(current_rows_.size()) +
                       L" comp=" + composition + (mode == Mode::Ime ? L" (Ime)" : L" (Prefix)"));
     view_.render(current_rows_, composition, mode, settings_, services_.isSystemDark());

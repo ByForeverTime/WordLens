@@ -18,6 +18,7 @@ namespace {
 struct RenderFrame {
     std::vector<DisplayRow> rows;
     std::wstring composition;
+    HotkeyBinding toggle, mode;
 };
 
 class FakeOverlay : public IOverlayView {
@@ -28,8 +29,8 @@ public:
     bool visible() const override { return shown_; }
     void setPos(int, int) override {}
     void render(const std::vector<DisplayRow>& rows, const std::wstring& composition,
-                Mode, const UiSettings&, bool) override {
-        frames.push_back(RenderFrame{rows, composition});
+                Mode, const UiSettings& settings, bool) override {
+        frames.push_back(RenderFrame{rows, composition, settings.toggle_key, settings.mode_key});
     }
     std::vector<RenderFrame> frames;
     bool shown_ = false;
@@ -126,4 +127,21 @@ void test_app_render_hold() {
     runtime.tick();
     CHECK(view.frames.size() == 3);
     CHECK(view.frames.back().rows.empty());
+
+    // 保存时即使没有候选、也没有下一轮 tick，底栏仍须同步两组快捷键。
+    runtime.mutableSettings().toggle_key = {KeyCode::F5, true, false, false};
+    runtime.mutableSettings().mode_key = {KeyCode::F6, false, true, true};
+    runtime.applySettings(tmp);
+    CHECK(view.frames.size() == 4);
+    CHECK(formatHotkey(view.frames.back().toggle) == L"Ctrl+F5");
+    CHECK(formatHotkey(view.frames.back().mode) == L"Alt+Shift+F6");
+    services.provider_->snap_ = snap(13, L"nihao", {L"你好"});
+    runtime.tick();
+    runtime.mutableSettings().mode_key = {KeyCode::F8};
+    runtime.applySettings(tmp);
+    CHECK(view.frames.back().composition == L"nihao" && view.frames.back().rows.size() == 1);
+    CHECK(view.frames.back().mode.key == KeyCode::F8);
+    runtime.onHidePanel();
+    runtime.applySettings(tmp);
+    CHECK(!view.visible() && view.frames.size() == 6);
 }
