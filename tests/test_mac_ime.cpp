@@ -24,6 +24,9 @@ void test_mac_ime() {
     CHECK(parseSogou({{L"设置"}, {L"上一页"}, {L"下一页"}}).candidates.empty());
     CHECK(parseSogou({{L"shipin"}, {L"1."}}).candidates.empty());
     CHECK(parseSogou({}).candidates.empty());
+    CHECK(parseSogou({{L"视频"}, {L"食品"}, {L"下一页"}}).candidates == split.candidates);
+    CHECK(parseSogou({{L"shipin 1.视频2.食品"}}).candidates == split.candidates);
+    CHECK(parseSogou({{L"搜狗输入法"}, {L"设置"}}).candidates.empty());
     wordlens::LocalDictionary dict;
     dict.loadCcCedictText("視頻 视频 [shi4 pin2] /video/\n食品 食品 [shi2 pin3] /food/\n");
     wordlens::Translator translator(dict, nullptr);

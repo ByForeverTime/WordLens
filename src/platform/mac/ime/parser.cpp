@@ -62,6 +62,11 @@ CandidateSnapshot parseSogou(const std::vector<TextNode>& nodes) {
             pending = false;
             continue;
         }
+        auto first = text.find_first_of(L"1１");
+        if (!ordinal(text.front()) && first != text.npos && composition(trim(text.substr(0, first)))) {
+            result.composition = trim(text.substr(0, first));
+            text.remove_prefix(first);
+        }
         if (!ordinal(text.front())) {
             if (result.candidates.empty() && composition(text)) result.composition = text;
             continue;
@@ -78,18 +83,25 @@ CandidateSnapshot parseSogou(const std::vector<TextNode>& nodes) {
             }
             size_t end = 1;
             for (; end < text.size(); ++end) {
-                if (ordinal(text[end]) == index + 1 && spaces.find(text[end - 1]) != spaces.npos) break;
+                if (ordinal(text[end]) != index + 1) continue;
+                if (spaces.find(text[end - 1]) != spaces.npos ||
+                    (end + 1 < text.size() && std::wstring_view(L".．、:：)").find(text[end + 1]) != text.npos)) break;
             }
             append(text.substr(0, end), node.selected);
             text.remove_prefix(end);
         }
     }
-    // 无序号时要求拼音组合串和独立中文节点共存，避免将设置窗口当成候选栏。
-    if (result.candidates.empty() && !result.composition.empty()) {
+    // 无序号、无组合串时仅接受至少两个独立中文候选，排除常见工具按钮。
+    if (result.candidates.empty()) {
         for (const auto& node : nodes) {
             auto text = trim(node.text);
             if (text.empty() || text.front() < L'\u3400' || text.front() > L'\u9fff') continue;
+            if (text == L"设置" || text == L"上一页" || text == L"下一页" || text == L"搜狗输入法" || text == L"更多") continue;
             append(text, node.selected);
+        }
+        if (result.composition.empty() && result.candidates.size() < 2) {
+            result.candidates.clear();
+            result.selected_index = -1;
         }
     }
     if (result.candidates.empty()) result.composition.clear();
