@@ -53,7 +53,7 @@ open build-mac/WordLens.app
 ## 快速开始
 
 ```bat
-.\build.bat                  :: 构建并运行单元测试（结束后按任意键关闭）
+.\build_win.bat                  :: 构建并运行单元测试（结束后按任意键关闭）
 .\build\WordLens.exe         :: 运行正式应用
 ```
 
