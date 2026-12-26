@@ -1,33 +1,102 @@
 #include "settings_dialog.hpp"
 
 #include "app_icon.hpp"
-#include "log/log.hpp"
+#include "wordbook.hpp"
+
+#include <commctrl.h>
+#include <commdlg.h>
+#include <shellapi.h>
 
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 
 namespace wordlens::platform::win {
 namespace {
 
 const wchar_t* kClassName = L"WordLensSettingsWnd";
-constexpr int kTheme = 1001, kLayout = 1002, kFont = 1003, kRatio = 1004;
-constexpr int kNumbers = 1005, kTransparent = 1006, kToggle = 1007, kMode = 1008, kSave = 1009;
-constexpr int kLog = 1010;
 
-void addLabel(HWND parent, const wchar_t* text, int x, int y, int w = 100) {
-    CreateWindowW(L"STATIC", text, WS_CHILD | WS_VISIBLE, x, y, w, 22,
-                  parent, nullptr, GetModuleHandleW(nullptr), nullptr);
+constexpr int kTab = 1000;
+constexpr int kTheme = 1001, kLayout = 1002, kFont = 1003, kRatio = 1004;
+constexpr int kInitialMode = 1005, kNumbers = 1006, kTransparent = 1007;
+constexpr int kClickCopy = 1008;
+constexpr int kToggleCtrl = 1009, kToggleAlt = 1010, kToggleShift = 1011, kToggleKey = 1012;
+constexpr int kModeCtrl = 1013, kModeAlt = 1014, kModeShift = 1015, kModeKey = 1016;
+constexpr int kPanelWidth = 1017, kMaxRows = 1018;
+constexpr int kLogEnable = 1020, kLogLevel = 1021, kLogPath = 1022;
+constexpr int kLogBrowse = 1023, kLogMaxKb = 1024;
+constexpr int kWordbookPath = 1025, kWordbookBrowse = 1026, kWordbookOpen = 1027;
+constexpr int kTickMs = 1030, kUiaActiveMs = 1031, kUiaIdleMs = 1032;
+constexpr int kEmptyHold = 1033, kGlossLimit = 1034;
+constexpr int kReset = 1040, kSave = 1041;
+
+HINSTANCE hinst() { return GetModuleHandleW(nullptr); }
+
+HWND addLabel(HWND parent, const wchar_t* text, int x, int y, int w = 100, int h = 22) {
+    return CreateWindowW(L"STATIC", text, WS_CHILD | WS_VISIBLE, x, y, w, h,
+                         parent, nullptr, hinst(), nullptr);
 }
 
-HWND addCombo(HWND parent, int id, int x, int y, int w, const wchar_t* items[], int count) {
+HWND addGroup(HWND parent, const wchar_t* text, int x, int y, int w, int h) {
+    return CreateWindowW(L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_GROUPBOX,
+                         x, y, w, h, parent, nullptr, hinst(), nullptr);
+}
+
+HWND addCombo(HWND parent, int id, int x, int y, int w,
+              std::initializer_list<const wchar_t*> items) {
     HWND cb = CreateWindowW(L"COMBOBOX", nullptr,
                             WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
                             x, y, w, 120, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
-                            GetModuleHandleW(nullptr), nullptr);
-    for (int i = 0; i < count; ++i) {
-        SendMessageW(cb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(items[i]));
+                            hinst(), nullptr);
+    for (const wchar_t* item : items) {
+        SendMessageW(cb, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
     }
     return cb;
+}
+
+HWND addCheck(HWND parent, int id, const wchar_t* text, int x, int y, int w = 220) {
+    return CreateWindowW(L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                         x, y, w, 22, parent,
+                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), hinst(), nullptr);
+}
+
+HWND addEdit(HWND parent, int id, int x, int y, int w) {
+    return CreateWindowW(L"EDIT", nullptr,
+                         WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
+                         x, y, w, 22, parent,
+                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), hinst(), nullptr);
+}
+
+HWND addButton(HWND parent, int id, const wchar_t* text, int x, int y, int w, int h = 26) {
+    return CreateWindowW(L"BUTTON", text, WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON,
+                         x, y, w, h, parent,
+                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), hinst(), nullptr);
+}
+
+void setCheck(HWND ctrl, bool on) {
+    SendMessageW(ctrl, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+}
+
+bool getCheck(HWND ctrl) {
+    return SendMessageW(ctrl, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
+void setText(HWND ctrl, const std::wstring& s) {
+    SetWindowTextW(ctrl, s.c_str());
+}
+
+std::wstring getText(HWND ctrl) {
+    wchar_t buf[1024] = {};
+    GetWindowTextW(ctrl, buf, 1024);
+    return buf;
+}
+
+int getInt(HWND ctrl, int def, int lo, int hi) {
+    try {
+        return std::clamp(std::stoi(getText(ctrl)), lo, hi);
+    } catch (...) {
+        return def;
+    }
 }
 
 KeyCode parseKeyName(const std::wstring& s) {
@@ -53,11 +122,16 @@ std::wstring keyToString(KeyCode k) {
 
 } // namespace
 
-SettingsDialog::SettingsDialog(platform::UiSettings& settings, std::function<void()> on_apply)
-    : settings_(settings), on_apply_(std::move(on_apply)) {}
+SettingsDialog::SettingsDialog(platform::UiSettings& settings, std::filesystem::path data_dir,
+                               std::function<void()> on_apply)
+    : settings_(settings), data_dir_(std::move(data_dir)), on_apply_(std::move(on_apply)) {}
 
 SettingsDialog::~SettingsDialog() {
     if (hwnd_) DestroyWindow(hwnd_);
+}
+
+void SettingsDialog::addToTab(int tab, HWND ctrl) {
+    if (tab >= 0 && tab < 3 && ctrl) tab_controls_[tab].push_back(ctrl);
 }
 
 void SettingsDialog::show(HWND owner) {
@@ -68,7 +142,7 @@ void SettingsDialog::show(HWND owner) {
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = &SettingsDialog::wndProc;
-    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hInstance = hinst();
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
     wc.hIcon = loadAppIcon();
     wc.hIconSm = wc.hIcon;
@@ -78,80 +152,198 @@ void SettingsDialog::show(HWND owner) {
 
     hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, kClassName, L"WordLens 设置",
                             WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                            CW_USEDEFAULT, 0, 350, 400, owner, nullptr,
+                            CW_USEDEFAULT, 0, 580, 570, owner, nullptr,
                             wc.hInstance, this);
     SetWindowLongPtrW(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
-
-    const int x = 16, cx = 120;
-    addLabel(hwnd_, L"主题", x, 20);
-    const wchar_t* themes[] = {L"跟随系统", L"浅色", L"暗色"};
-    combo_theme_ = addCombo(hwnd_, kTheme, cx, 18, 200, themes, 3);
-    SendMessageW(combo_theme_, CB_SETCURSEL,
-                 settings_.theme == ThemePreference::FollowSystem ? 0
-                 : settings_.theme == ThemePreference::Light ? 1 : 2, 0);
-
-    addLabel(hwnd_, L"布局", x, 60);
-    const wchar_t* layouts[] = {L"单行", L"双行"};
-    combo_layout_ = addCombo(hwnd_, kLayout, cx, 58, 200, layouts, 2);
-    SendMessageW(combo_layout_, CB_SETCURSEL,
-                 settings_.layout == LayoutMode::SingleLine ? 0 : 1, 0);
-
-    addLabel(hwnd_, L"字号", x, 100);
-    const wchar_t* fonts[] = {L"紧凑 (14)", L"标准 (15)", L"放大 (17)"};
-    combo_font_ = addCombo(hwnd_, kFont, cx, 98, 200, fonts, 3);
-    SendMessageW(combo_font_, CB_SETCURSEL,
-                 settings_.zh_font_pt == 14 ? 0 : settings_.zh_font_pt == 17 ? 2 : 1, 0);
-
-    addLabel(hwnd_, L"英文字号", x, 140);
-    const wchar_t* ratios[] = {L"0.8×", L"0.9×", L"1.0×", L"1.15×"};
-    combo_ratio_ = addCombo(hwnd_, kRatio, cx, 138, 200, ratios, 4);
-    const int ri = settings_.en_ratio <= 0.85 ? 0 : settings_.en_ratio <= 0.95 ? 1
-                : settings_.en_ratio <= 1.05 ? 2 : 3;
-    SendMessageW(combo_ratio_, CB_SETCURSEL, ri, 0);
-
-    chk_numbers_ = CreateWindowW(L"BUTTON", L"显示候选编号",
-                                 WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-                                 x, 180, 260, 22, hwnd_,
-                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(kNumbers)),
-                                 GetModuleHandleW(nullptr), nullptr);
-    SendMessageW(chk_numbers_, BM_SETCHECK, settings_.show_numbers ? BST_CHECKED : BST_UNCHECKED, 0);
-
-    chk_transparent_ = CreateWindowW(L"BUTTON", L"半透明面板",
-                                     WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-                                     x, 208, 260, 22, hwnd_,
-                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTransparent)),
-                                     GetModuleHandleW(nullptr), nullptr);
-    SendMessageW(chk_transparent_, BM_SETCHECK, settings_.transparent ? BST_CHECKED : BST_UNCHECKED, 0);
-
-    chk_log_ = CreateWindowW(L"BUTTON", L"启用诊断日志（默认关闭）",
-                             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
-                             x, 236, 260, 22, hwnd_,
-                             reinterpret_cast<HMENU>(static_cast<INT_PTR>(kLog)),
-                             GetModuleHandleW(nullptr), nullptr);
-    SendMessageW(chk_log_, BM_SETCHECK, settings_.enable_log ? BST_CHECKED : BST_UNCHECKED, 0);
-
-    addLabel(hwnd_, L"开关热键", x, 272, 80);
-    edit_toggle_ = CreateWindowW(L"EDIT", keyToString(settings_.toggle_key.key).c_str(),
-                                 WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-                                 110, 270, 90, 22, hwnd_,
-                                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToggle)),
-                                 GetModuleHandleW(nullptr), nullptr);
-    addLabel(hwnd_, L"模式热键", 210, 272, 80);
-    edit_mode_ = CreateWindowW(L"EDIT", keyToString(settings_.mode_key.key).c_str(),
-                               WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-                               300, 270, 34, 22, hwnd_,
-                               reinterpret_cast<HMENU>(static_cast<INT_PTR>(kMode)),
-                               GetModuleHandleW(nullptr), nullptr);
-
-    CreateWindowW(L"BUTTON", L"保存并关闭", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-                  110, 330, 130, 28, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSave)),
-                  GetModuleHandleW(nullptr), nullptr);
+    buildUi(owner);
+    loadControls();
+    showTab(0);
 
     RECT rc{};
     GetWindowRect(owner, &rc);
-    SetWindowPos(hwnd_, nullptr, std::max(0, static_cast<int>(rc.left) - 360), rc.top, 0, 0,
+    SetWindowPos(hwnd_, nullptr, std::max(0, static_cast<int>(rc.left) - 590), rc.top, 0, 0,
                  SWP_NOSIZE | SWP_NOZORDER);
     ShowWindow(hwnd_, SW_SHOW);
+}
+
+void SettingsDialog::buildUi(HWND owner) {
+    tab_ = CreateWindowW(WC_TABCONTROLW, nullptr,
+                         WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
+                         8, 8, 556, 486, hwnd_,
+                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTab)),
+                         hinst(), nullptr);
+    TCITEMW ti{};
+    ti.mask = TCIF_TEXT;
+    ti.pszText = const_cast<wchar_t*>(L"常规与快捷键");
+    SendMessageW(tab_, TCM_INSERTITEM, 0, reinterpret_cast<LPARAM>(&ti));
+    ti.pszText = const_cast<wchar_t*>(L"日志与词库");
+    SendMessageW(tab_, TCM_INSERTITEM, 1, reinterpret_cast<LPARAM>(&ti));
+    ti.pszText = const_cast<wchar_t*>(L"高级");
+    SendMessageW(tab_, TCM_INSERTITEM, 2, reinterpret_cast<LPARAM>(&ti));
+
+    auto label = [&](int t, const wchar_t* text, int x, int y, int w = 100, int h = 22) {
+        addToTab(t, addLabel(hwnd_, text, x, y, w, h));
+    };
+    auto group = [&](int t, const wchar_t* text, int x, int y, int w, int h) {
+        addToTab(t, addGroup(hwnd_, text, x, y, w, h));
+    };
+
+    // ===== Tab 0：常规与快捷键 =====
+    group(0, L"外观", 24, 44, 250, 214);
+    label(0,L"主题", 36, 72, 58);
+    addToTab(0, combo_theme_ = addCombo(hwnd_, kTheme, 100, 70, 160,
+                                        {L"跟随系统", L"浅色", L"暗色"}));
+    label(0, L"布局", 36, 108, 58);
+    addToTab(0, combo_layout_ = addCombo(hwnd_, kLayout, 100, 106, 160,
+                                         {L"单行", L"双行"}));
+    label(0, L"字号", 36, 144, 58);
+    addToTab(0, combo_font_ = addCombo(hwnd_, kFont, 100, 142, 160,
+                                       {L"紧凑 (14)", L"标准 (15)", L"放大 (17)"}));
+    label(0, L"英文字号", 36, 180, 58);
+    addToTab(0, combo_ratio_ = addCombo(hwnd_, kRatio, 100, 178, 160,
+                                        {L"0.8×", L"0.9×", L"1.0×", L"1.15×"}));
+    addToTab(0, chk_numbers_ = addCheck(hwnd_, kNumbers, L"显示候选编号", 36, 212));
+    addToTab(0, chk_transparent_ = addCheck(hwnd_, kTransparent, L"半透明面板", 36, 236));
+
+    group(0, L"全局热键（可加 Ctrl / Alt / Shift 修饰键）", 286, 44, 270, 214);
+    label(0,L"总开关", 298, 74, 56);
+    addToTab(0, chk_toggle_ctrl_ = addCheck(hwnd_, kToggleCtrl, L"Ctrl", 356, 74, 48));
+    addToTab(0, chk_toggle_alt_ = addCheck(hwnd_, kToggleAlt, L"Alt", 406, 74, 42));
+    addToTab(0, chk_toggle_shift_ = addCheck(hwnd_, kToggleShift, L"Shift", 448, 74, 52));
+    addToTab(0, edit_toggle_ = addEdit(hwnd_, kToggleKey, 502, 72, 44));
+
+    label(0,L"模式切换", 298, 116, 56);
+    addToTab(0, chk_mode_ctrl_ = addCheck(hwnd_, kModeCtrl, L"Ctrl", 356, 116, 48));
+    addToTab(0, chk_mode_alt_ = addCheck(hwnd_, kModeAlt, L"Alt", 406, 116, 42));
+    addToTab(0, chk_mode_shift_ = addCheck(hwnd_, kModeShift, L"Shift", 448, 116, 52));
+    addToTab(0, edit_mode_ = addEdit(hwnd_, kModeKey, 502, 114, 44));
+
+    addToTab(0, addLabel(hwnd_,
+                         L"支持 F1–F12；若热键被其他程序占用，\r\n"
+                         L"会自动改用键盘钩子兜底，也可在此改键。",
+                         298, 158, 246, 56));
+
+    group(0, L"面板与行为", 24, 270, 532, 214);
+    label(0,L"默认模式", 36, 298, 70);
+    addToTab(0, combo_initial_mode_ = addCombo(hwnd_, kInitialMode, 116, 296, 180,
+                                               {L"模式一 · IME 候选翻译",
+                                                L"模式二 · 英文前缀补全"}));
+    label(0,L"面板宽度", 36, 334, 70);
+    addToTab(0, edit_panel_width_ = addEdit(hwnd_, kPanelWidth, 116, 332, 80));
+    label(0,L"px（320–700）", 204, 334, 140);
+    label(0,L"最大行数", 36, 370, 70);
+    addToTab(0, edit_max_rows_ = addEdit(hwnd_, kMaxRows, 116, 368, 80));
+    label(0,L"行（3–10）", 204, 370, 140);
+    addToTab(0, chk_click_copy_ = addCheck(hwnd_, kClickCopy, L"点击候选行复制释义", 36, 408, 240));
+    label(0, L"顶栏 × 仅隐藏面板；彻底退出请右键右下角托盘图标。",
+          36, 442, 500);
+
+    // ===== Tab 1：日志与词库 =====
+    group(1, L"诊断日志", 24, 44, 532, 188);
+    addToTab(1, chk_log_ = addCheck(hwnd_, kLogEnable, L"启用诊断日志（默认关闭）", 36, 68, 260));
+    label(1,L"日志级别", 36, 102, 70);
+    addToTab(1, combo_log_level_ = addCombo(hwnd_, kLogLevel, 116, 100, 140,
+                                            {L"Error", L"Warn", L"Info", L"Debug"}));
+    label(1,L"日志路径", 36, 138, 70);
+    addToTab(1, edit_log_path_ = addEdit(hwnd_, kLogPath, 116, 136, 320));
+    addToTab(1, addButton(hwnd_, kLogBrowse, L"浏览…", 444, 135, 96));
+    label(1,L"轮转上限", 36, 174, 70);
+    addToTab(1, edit_log_max_kb_ = addEdit(hwnd_, kLogMaxKb, 116, 172, 80));
+    label(1,L"KB（32–4096，超过后转为 .old）", 204, 174, 300);
+    label(1, L"路径留空时使用 %LOCALAPPDATA%\\WordLens\\panel.log",
+          36, 200, 500);
+
+    group(1, L"用户单词本（最高优先级，命中即覆盖内置词典）", 24, 244, 532, 240);
+    addToTab(1, addLabel(hwnd_,
+                         L"UTF-8 TSV 格式，每行：方向<Tab>词语<Tab>释义[<Tab>备注]\r\n"
+                         L"方向为 zh2en 或 en2zh；# 开头为注释，文件内自带示例。",
+                         36, 270, 500, 44));
+    label(1,L"单词本路径", 36, 320, 70);
+    addToTab(1, edit_wordbook_path_ = addEdit(hwnd_, kWordbookPath, 116, 318, 320));
+    addToTab(1, addButton(hwnd_, kWordbookBrowse, L"浏览…", 444, 317, 96));
+    addToTab(1, addButton(hwnd_, kWordbookOpen, L"打开 / 创建单词本", 116, 356, 180, 28));
+    addToTab(1, addLabel(hwnd_,
+                         L"留空使用默认 %LOCALAPPDATA%\\WordLens\\user_wordbook.tsv；\r\n"
+                         L"不存在时自动创建（含示例注释的空模板）。编辑保存后点「保存并关闭」即可生效。",
+                         36, 396, 500, 44));
+
+    // ===== Tab 2：高级 =====
+    group(2, L"刷新与读取节奏（调整后立即生效）", 24, 44, 532, 244);
+    label(2,L"主循环刷新间隔", 36, 74, 120);
+    addToTab(2, edit_tick_ms_ = addEdit(hwnd_, kTickMs, 164, 72, 80));
+    label(2,L"ms（默认 80，30–500；越小越跟手，越大越省 CPU）", 252, 74, 290);
+
+    label(2,L"UIA 活跃轮询", 36, 114, 120);
+    addToTab(2, edit_uia_active_ms_ = addEdit(hwnd_, kUiaActiveMs, 164, 112, 80));
+    label(2,L"ms（默认 120，50–1000；打字时读取候选的间隔）", 252, 114, 290);
+
+    label(2,L"UIA 静止轮询", 36, 154, 120);
+    addToTab(2, edit_uia_idle_ms_ = addEdit(hwnd_, kUiaIdleMs, 164, 152, 80));
+    label(2,L"ms（默认 300，100–2000；停手后继续跟踪候选窗）", 252, 154, 290);
+
+    label(2,L"空候选确认次数", 36, 194, 120);
+    addToTab(2, edit_empty_hold_ = addEdit(hwnd_, kEmptyHold, 164, 192, 80));
+    label(2,L"次（默认 3，1–10；连续读空才清屏，防闪动）", 252, 194, 290);
+
+    label(2,L"每行释义条数", 36, 234, 120);
+    addToTab(2, edit_gloss_limit_ = addEdit(hwnd_, kGlossLimit, 164, 232, 80));
+    label(2,L"条（默认 3，1–6；单条候选展示的释义上限）", 252, 234, 290);
+
+    group(2, L"说明", 24, 300, 532, 184);
+    addToTab(2, addLabel(hwnd_,
+                         L"• 主循环刷新决定查词与渲染频率；UIA 轮询决定读取输入法候选的频率。\r\n"
+                         L"• 若机器性能有限或输入法较卡顿，可适当调大这些间隔。\r\n"
+                         L"• 空候选确认次数越大，候选窗瞬时重建越不容易导致面板闪动，\r\n"
+                         L"  但真正结束时清屏也会略慢一点。\r\n"
+                         L"• 所有修改保存在 %LOCALAPPDATA%\\WordLens\\settings.json。",
+                         36, 326, 500, 140));
+
+    addButton(hwnd_, kReset, L"恢复默认", 330, 508, 110, 28);
+    addButton(hwnd_, kSave, L"保存并关闭", 450, 508, 120, 28);
+    (void)owner;
+}
+
+void SettingsDialog::loadControls() {
+    SendMessageW(combo_theme_, CB_SETCURSEL,
+                 settings_.theme == ThemePreference::FollowSystem ? 0
+                 : settings_.theme == ThemePreference::Light ? 1 : 2, 0);
+    SendMessageW(combo_layout_, CB_SETCURSEL,
+                 settings_.layout == LayoutMode::SingleLine ? 0 : 1, 0);
+    const int fi = settings_.zh_font_pt <= 14 ? 0 : settings_.zh_font_pt >= 17 ? 2 : 1;
+    SendMessageW(combo_font_, CB_SETCURSEL, fi, 0);
+    const int ri = settings_.en_ratio <= 0.85 ? 0 : settings_.en_ratio <= 0.95 ? 1
+                 : settings_.en_ratio <= 1.05 ? 2 : 3;
+    SendMessageW(combo_ratio_, CB_SETCURSEL, ri, 0);
+    SendMessageW(combo_initial_mode_, CB_SETCURSEL,
+                 settings_.initial_mode == Mode::Prefix ? 1 : 0, 0);
+    setCheck(chk_numbers_, settings_.show_numbers);
+    setCheck(chk_transparent_, settings_.transparent);
+    setCheck(chk_click_copy_, settings_.click_to_copy);
+
+    setCheck(chk_toggle_ctrl_, settings_.toggle_key.ctrl);
+    setCheck(chk_toggle_alt_, settings_.toggle_key.alt);
+    setCheck(chk_toggle_shift_, settings_.toggle_key.shift);
+    setText(edit_toggle_, keyToString(settings_.toggle_key.key));
+    setCheck(chk_mode_ctrl_, settings_.mode_key.ctrl);
+    setCheck(chk_mode_alt_, settings_.mode_key.alt);
+    setCheck(chk_mode_shift_, settings_.mode_key.shift);
+    setText(edit_mode_, keyToString(settings_.mode_key.key));
+
+    setText(edit_panel_width_, std::to_wstring(settings_.panel_width));
+    setText(edit_max_rows_, std::to_wstring(settings_.max_rows));
+
+    setCheck(chk_log_, settings_.enable_log);
+    SendMessageW(combo_log_level_, CB_SETCURSEL,
+                 std::clamp(settings_.log_level, 0, 3), 0);
+    setText(edit_log_path_, settings_.log_path);
+    setText(edit_log_max_kb_, std::to_wstring(settings_.log_max_kb));
+    setText(edit_wordbook_path_, settings_.wordbook_path);
+
+    setText(edit_tick_ms_, std::to_wstring(settings_.tick_interval_ms));
+    setText(edit_uia_active_ms_, std::to_wstring(settings_.uia_poll_ms));
+    setText(edit_uia_idle_ms_, std::to_wstring(settings_.uia_idle_ms));
+    setText(edit_empty_hold_, std::to_wstring(settings_.empty_hold_ticks));
+    setText(edit_gloss_limit_, std::to_wstring(settings_.gloss_limit));
 }
 
 void SettingsDialog::apply() {
@@ -164,20 +356,83 @@ void SettingsDialog::apply() {
     settings_.zh_font_pt = fi == 0 ? 14 : fi == 2 ? 17 : 15;
     const int ri = static_cast<int>(SendMessageW(combo_ratio_, CB_GETCURSEL, 0, 0));
     settings_.en_ratio = ri == 0 ? 0.8 : ri == 1 ? 0.9 : ri == 2 ? 1.0 : 1.15;
-    settings_.show_numbers = SendMessageW(chk_numbers_, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    settings_.transparent = SendMessageW(chk_transparent_, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    settings_.enable_log = SendMessageW(chk_log_, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    wordlens::base::Logger::instance().setEnabled(settings_.enable_log);
+    settings_.initial_mode = SendMessageW(combo_initial_mode_, CB_GETCURSEL, 0, 0) == 1
+                           ? Mode::Prefix : Mode::Ime;
 
-    wchar_t buf[32] = {};
-    GetWindowTextW(edit_toggle_, buf, 32);
-    const KeyCode tk = parseKeyName(buf);
+    settings_.show_numbers = getCheck(chk_numbers_);
+    settings_.transparent = getCheck(chk_transparent_);
+    settings_.click_to_copy = getCheck(chk_click_copy_);
+
+    settings_.toggle_key.ctrl = getCheck(chk_toggle_ctrl_);
+    settings_.toggle_key.alt = getCheck(chk_toggle_alt_);
+    settings_.toggle_key.shift = getCheck(chk_toggle_shift_);
+    const KeyCode tk = parseKeyName(getText(edit_toggle_));
     if (tk != KeyCode::None) settings_.toggle_key.key = tk;
-    GetWindowTextW(edit_mode_, buf, 32);
-    const KeyCode mk = parseKeyName(buf);
+    settings_.mode_key.ctrl = getCheck(chk_mode_ctrl_);
+    settings_.mode_key.alt = getCheck(chk_mode_alt_);
+    settings_.mode_key.shift = getCheck(chk_mode_shift_);
+    const KeyCode mk = parseKeyName(getText(edit_mode_));
     if (mk != KeyCode::None) settings_.mode_key.key = mk;
 
+    settings_.panel_width = getInt(edit_panel_width_, settings_.panel_width, 320, 700);
+    settings_.max_rows = getInt(edit_max_rows_, settings_.max_rows, 3, 10);
+
+    settings_.enable_log = getCheck(chk_log_);
+    settings_.log_level = static_cast<int>(SendMessageW(combo_log_level_, CB_GETCURSEL, 0, 0));
+    settings_.log_path = getText(edit_log_path_);
+    settings_.log_max_kb = getInt(edit_log_max_kb_, settings_.log_max_kb, 32, 4096);
+    settings_.wordbook_path = getText(edit_wordbook_path_);
+
+    settings_.tick_interval_ms = getInt(edit_tick_ms_, settings_.tick_interval_ms, 30, 500);
+    settings_.uia_poll_ms = getInt(edit_uia_active_ms_, settings_.uia_poll_ms, 50, 1000);
+    settings_.uia_idle_ms = getInt(edit_uia_idle_ms_, settings_.uia_idle_ms, 100, 2000);
+    settings_.empty_hold_ticks = getInt(edit_empty_hold_, settings_.empty_hold_ticks, 1, 10);
+    settings_.gloss_limit = getInt(edit_gloss_limit_, settings_.gloss_limit, 1, 6);
+
     if (on_apply_) on_apply_();
+}
+
+void SettingsDialog::showTab(int index) {
+    for (int t = 0; t < 3; ++t) {
+        for (HWND ctrl : tab_controls_[t]) ShowWindow(ctrl, t == index ? SW_SHOW : SW_HIDE);
+    }
+}
+
+void SettingsDialog::browsePath(HWND edit) {
+    wchar_t path[MAX_PATH] = {};
+    wcscpy_s(path, getText(edit).c_str());
+    OPENFILENAMEW ofn{};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = hwnd_;
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrFilter = L"所有文件 (*.*)\0*.*\0";
+    ofn.nFilterIndex = 1;
+    ofn.Flags = OFN_PATHMUSTEXIST | OFN_DONTADDTORECENT | OFN_HIDEREADONLY;
+    if (GetSaveFileNameW(&ofn)) setText(edit, path);
+}
+
+void SettingsDialog::openWordbook() {
+    std::filesystem::path p = getText(edit_wordbook_path_);
+    if (p.empty()) p = data_dir_ / "user_wordbook.tsv";
+    if (!wordlens::UserWordbook::ensureFile(p)) {
+        MessageBoxW(hwnd_, L"无法创建用户单词本，请检查路径权限。", L"WordLens", MB_OK | MB_ICONERROR);
+        return;
+    }
+    std::wstring cmd = L"\"" + p.wstring() + L"\"";
+    const HINSTANCE r = ShellExecuteW(hwnd_, L"open", L"notepad.exe", cmd.c_str(),
+                                      nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(r) <= 32) {
+        MessageBoxW(hwnd_, L"无法打开记事本编辑单词本。", L"WordLens", MB_OK | MB_ICONERROR);
+    }
+}
+
+void SettingsDialog::resetDefaults() {
+    const int px = settings_.panel_x, py = settings_.panel_y;
+    settings_ = platform::UiSettings{};
+    settings_.panel_x = px;
+    settings_.panel_y = py;
+    loadControls();
 }
 
 LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -187,13 +442,40 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
         return TRUE;
     }
-    if (msg == WM_COMMAND && LOWORD(wp) == kSave && self) {
-        self->apply();
-        DestroyWindow(hwnd);
-        return 0;
+    if (msg == WM_NOTIFY && self) {
+        auto* nm = reinterpret_cast<NMHDR*>(lp);
+        if (nm->idFrom == kTab && nm->code == TCN_SELCHANGE) {
+            self->showTab(static_cast<int>(SendMessageW(self->tab_, TCM_GETCURSEL, 0, 0)));
+            return 0;
+        }
+    }
+    if (msg == WM_COMMAND && self) {
+        const int id = LOWORD(wp);
+        switch (id) {
+            case kSave:
+                self->apply();
+                DestroyWindow(hwnd);
+                return 0;
+            case kReset:
+                self->resetDefaults();
+                return 0;
+            case kLogBrowse:
+                self->browsePath(self->edit_log_path_);
+                return 0;
+            case kWordbookBrowse:
+                self->browsePath(self->edit_wordbook_path_);
+                return 0;
+            case kWordbookOpen:
+                self->openWordbook();
+                return 0;
+            default: break;
+        }
     }
     if (msg == WM_CLOSE || msg == WM_DESTROY) {
-        if (self) self->hwnd_ = nullptr;
+        if (self) {
+            for (int t = 0; t < 3; ++t) self->tab_controls_[t].clear();
+            self->hwnd_ = nullptr;
+        }
         if (msg == WM_CLOSE) DestroyWindow(hwnd);
         return 0;
     }

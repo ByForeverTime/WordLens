@@ -22,7 +22,7 @@
 - [x] **UI 设计已确认**（`documents/UI设计文档.md`）：固定右上角 440px 面板、最多 7 行、单行 34px / 双行 54px；主题 3 选（浅色/暗色/跟随系统，默认跟随系统）；顶栏 `×` 仅隐藏面板，**彻底退出只在托盘右键菜单**；支持点击候选行复制释义。
 - [x] **跨平台预留**：`src/core/` 与 `src/app/` 保持纯 C++17 可移植；窗口/托盘/热键/输入监听/剪贴板/主题检测抽象为 `src/platform/platform.hpp`，本轮只实现 `src/platform/win/`，`src/platform/mac/` 留待后续，不改核心层。
 - [x] **UI 稳定性保护机制**：内容级快照去重 + 空候选连续 3 次确认（防闪动）；热键零阻塞契约（Provider 启停由 80ms tick 幂等驱动，常驻后台线程双事件切换、不 join）；核心不变量由 `tests/test_ui_stability.cpp` 保护，UI 层由 `tools/ui_smoke.ps1` 冒烟测试保护。
-- [x] **诊断日志默认关闭**：基础库 `src/base/log/`（`wordlens_base`）提供平台无关 Logger，默认关闭、零 I/O；设置窗口 `enable_log` 或 `--log` 显式开启，写 `%LOCALAPPDATA%\WordLens\panel.log`（512KB 轮转）；`tests/test_log.cpp` 保护默认关闭契约。
+- [x] **诊断日志默认关闭**：基础库 `src/base/log/`（`wordlens_base`）提供平台无关 Logger，默认关闭、零 I/O、路径默认空；设置窗口可配置开关/级别/路径/轮转上限（默认 `%LOCALAPPDATA%\WordLens\panel.log`、512KB 轮转），或 `--log` 临时开启；`tests/test_log.cpp` 与 `tests/test_settings.cpp` 保护默认关闭契约。
 
 ## 二、扩展边界（主程序不关心具体实现）
 
@@ -33,10 +33,10 @@
 ## 三、待办事项（TODO）
 
 ### P0 / P1（当前阶段）
-> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 184 项单元测试（`tests/`，含 UI 稳定性、UIA 读空保持、应用层渲染保持与日志默认关闭回归，MSVC 19.51 实测通过）+ 本地词典数据落地与翻译链路自检（`ime_probe --selftest` PASS：中→英 12.1 万条、英→中/前缀 40.2 万条）+ 跨平台接口层（`src/platform/platform.hpp`、`src/app/`）+ Win32 正式应用 `WordLens.exe`（编译零警告、运行验证通过）。
+> 已完成：`CMakeLists.txt` + C++17 核心库（`src/core/`，含最高优先级用户单词本）+ `tools/ime_probe` 控制台链路验证工具 + `build.bat` + 226 项单元测试（`tests/`，含 UI 稳定性、UIA 读空保持、应用层渲染保持、设置持久化与词库模板、日志默认关闭回归，MSVC 19.51 实测通过）+ 本地词典数据落地与翻译链路自检（`ime_probe --selftest` PASS：中→英 12.1 万条、英→中/前缀 40.2 万条）+ 跨平台接口层（`src/platform/platform.hpp`、`src/app/`）+ Win32 正式应用 `WordLens.exe`（编译零警告、运行验证通过）。
 
 - [x] 使用 `tools/ime_probe.exe` 在本机实测微软拼音 UIA 候选读取（用户已确认可捕获当前输入法内容）
-- [ ] 用户单词本的编辑入口与默认空文件落盘（`user_wordbook.tsv` 存 `%LOCALAPPDATA%\WordLens\`）
+- [x] 用户单词本的编辑入口与默认空文件落盘（`user_wordbook.tsv` 存 `%LOCALAPPDATA%\WordLens\`，自动创建带示例注释的 UTF-8 BOM 空模板；设置页支持打开/创建与自定义路径，保存后立即生效）
 - [x] Win32 应用层：`RegisterHotKey`（F11/F12 + 自定义/冲突提示）、托盘图标（右键彻底退出）、单实例互斥量、固定分层面板（GDI + `UpdateLayeredWindow`，440px/7 行、主题 3 选默认跟随系统、点击行复制、顶栏 × 仅隐藏）、设置窗口。
 - [x] 全局触发层：独立线程 `WH_KEYBOARD_LL`（只累积字母、不吞键，受总开关门控）与 `WINEVENT_OUTOFCONTEXT` 极轻哨兵（关闭态仅判断是否有候选窗）。
 - [x] 模式一内置适配器：`MsPinyinProvider`，后台 STA 线程手写 COM UIA 限深读取微软拼音候选；F11 开启时立即补读一次（`AppRuntime::tick()` 80 ms 调度链）。
@@ -65,6 +65,6 @@
 - `documents/Win端流程图.html`：Windows 端端到端运行流程图
 - `src/core/`：可移植的 C++17 核心逻辑（不依赖 Win32，必须配单元测试）
 - `src/app/`：Win32 应用层与系统适配（热键/托盘/UIA/渲染）
-- `tools/`：独立验证/运维工具（`ime_probe.cpp` 控制台候选链路探针）
+- `tools/`：独立验证/运维工具（`ime_probe.cpp` 控制台候选链路探针、`ui_smoke.ps1` 热键与面板冒烟、`settings_smoke.ps1` 设置窗口冒烟）
 - `tests/`：零第三方框架的单元测试，`ctest` 运行
 - `TODO.md`：**本文件**，每次重大改动前后对照更新

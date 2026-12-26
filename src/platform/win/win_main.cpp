@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <shlobj.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -85,8 +86,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     // 日志默认关闭；通过设置里的 enable_log 或 --log 命令行参数显式开启
     const bool cmd_log = wcsstr(GetCommandLineW(), L"--log") != nullptr;
     auto& logger = wordlens::base::Logger::instance();
-    logger.setDataDir(data_dir);
-    logger.setEnabled(settings.enable_log || cmd_log);
+    auto applyLoggerSettings = [&](const wordlens::platform::UiSettings& s) {
+        if (s.log_path.empty()) logger.setDataDir(data_dir);
+        else logger.setPath(std::filesystem::path(s.log_path));
+        logger.setLevel(static_cast<wordlens::base::LogLevel>(
+            std::clamp(s.log_level, 0, 3)));
+        logger.setMaxBytes(static_cast<size_t>(std::max(32, s.log_max_kb)) * 1024);
+        logger.setEnabled(s.enable_log || cmd_log);
+    };
+    applyLoggerSettings(settings);
     WL_LOG_INFO(L"[boot] WordLens start (log=%d)", logger.enabled() ? 1 : 0);
 
     wordlens::platform::win::WinPlatform platform;
@@ -99,18 +107,25 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     platform.setTickCallback([&app]() { app.tick(); });
 
     wordlens::platform::win::SettingsDialog dialog(
-        app.mutableSettings(),
+        app.mutableSettings(), data_dir,
         [&]() {
-            wordlens::platform::saveSettings(data_dir / "settings.json", app.settings());
+            const auto& s = app.settings();
+            wordlens::platform::saveSettings(data_dir / "settings.json", s);
+            applyLoggerSettings(s);
+            platform.setTickInterval(s.tick_interval_ms);
+            platform.setProviderTiming(s.uia_poll_ms, s.uia_idle_ms);
+            app.applySettings(data_dir);
             platform.unregisterHotkeys();
-            if (!platform.registerHotkey(app.settings().toggle_key, 0) ||
-                !platform.registerHotkey(app.settings().mode_key, 1)) {
-                platform.showNotice(L"热键注册失败，请换一个键");
+            if (!platform.registerHotkey(s.toggle_key, 0) ||
+                !platform.registerHotkey(s.mode_key, 1)) {
+                platform.showNotice(L"部分热键被占用，已启用键盘钩子兜底，可在设置中改键");
             }
         });
 
+    app.setSettingsCallback([&]() { dialog.show(platform.ensureMessageWindow()); });
     app.init(data_dir, dict_dir);
-    SetTimer(platform.ensureMessageWindow(), 1, 80, nullptr);
+    SetTimer(platform.ensureMessageWindow(), 1,
+             static_cast<UINT>(std::max(30, settings.tick_interval_ms)), nullptr);
 
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
