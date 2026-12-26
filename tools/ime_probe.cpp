@@ -154,10 +154,26 @@ bool getChildren(IUIAutomation* uia, IUIAutomationElement* node,
     return SUCCEEDED(node->FindAll(TreeScope_Children, cond.get(), out));
 }
 
+bool isHostName(const std::wstring& n) {
+    return n.find(L"Windows 输入体验") != std::wstring::npos ||
+           n.find(L"Windows Input Experience") != std::wstring::npos;
+}
+
+bool isCandidateContainer(CONTROLTYPEID ct, const std::wstring& name,
+                          const std::wstring& id) {
+    if (id == L"IME_Candidate_Window" || id == L"IME_Prediction_Window") return true;
+    if (ct == UIA_ListControlTypeId &&
+        (name == L"候选项面板" || name == L"Candidate panel" || name == L"Candidates")) return true;
+    if (ct == UIA_MenuControlTypeId &&
+        (name.find(L"候选项") != std::wstring::npos ||
+         name.find(L"Candidate") != std::wstring::npos)) return true;
+    return false;
+}
+
 // 使用输出参数 + 原始指针转移，避免 ComPtr 拷贝
 bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
                   IUIAutomationElement** out) {
-    if (!node || depth > 3) return false;
+    if (!node || depth > 4) return false;
     ComPtr<IUIAutomationElementArray> arr;
     if (!getChildren(uia, node, arr.put()) || !arr) return false;
     int len = 0;
@@ -165,13 +181,16 @@ bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
     for (int i = 0; i < len; ++i) {
         ComPtr<IUIAutomationElement> child;
         if (FAILED(arr->GetElement(i, child.put())) || !child) continue;
-        BSTR name = nullptr;
+        BSTR name = nullptr, id = nullptr;
         CONTROLTYPEID ct = 0;
         child->get_CurrentName(&name);
+        child->get_CurrentAutomationId(&id);
         child->get_CurrentControlType(&ct);
         const std::wstring n = bstrToWide(name);
+        const std::wstring aid = bstrToWide(id);
         if (name) SysFreeString(name);
-        if (ct == UIA_ListControlTypeId && n == L"候选项面板") {
+        if (id) SysFreeString(id);
+        if (isCandidateContainer(ct, n, aid)) {
             *out = child.get();
             child = ComPtr<IUIAutomationElement>(); // 释放 RAII 管理权
             return true;
@@ -181,12 +200,43 @@ bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
     return false;
 }
 
+void collectListItems(IUIAutomation* uia, IUIAutomationElement* node, int depth,
+                      std::vector<std::wstring>& out) {
+    if (!node || depth > 3 || out.size() >= 16) return;
+    ComPtr<IUIAutomationElementArray> arr;
+    if (!getChildren(uia, node, arr.put()) || !arr) return;
+    int len = 0;
+    arr->get_Length(&len);
+    static const std::wstring kButtons[] = {
+        L"上一页", L"下一页", L"表情符号和符号", L"搜索建议",
+        L"Previous page", L"Next page", L"Emoji and symbols", L"Search suggestion"
+    };
+    for (int i = 0; i < len; ++i) {
+        ComPtr<IUIAutomationElement> child;
+        if (FAILED(arr->GetElement(i, child.put())) || !child) continue;
+        CONTROLTYPEID ct = 0;
+        child->get_CurrentControlType(&ct);
+        if (ct == UIA_ListItemControlTypeId) {
+            BSTR name = nullptr;
+            child->get_CurrentName(&name);
+            const std::wstring n = bstrToWide(name);
+            if (name) SysFreeString(name);
+            if (!n.empty() &&
+                std::find(std::begin(kButtons), std::end(kButtons), n) == std::end(kButtons)) {
+                out.push_back(n);
+            }
+        } else {
+            collectListItems(uia, child.get(), depth + 1, out);
+        }
+    }
+}
+
 bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
     out.clear();
     ComPtr<IUIAutomationElement> root;
     if (FAILED(uia->GetRootElement(root.put())) || !root) return false;
 
-    // 优先在「Windows 输入体验」宿主子树内找，减少遍历面
+    // 优先在「Windows 输入体验 / Windows Input Experience」宿主子树内找
     IUIAutomationElement* panel_raw = nullptr;
     ComPtr<IUIAutomationElementArray> top;
     if (getChildren(uia, root.get(), top.put()) && top) {
@@ -199,7 +249,7 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
             w->get_CurrentName(&name);
             const std::wstring n = bstrToWide(name);
             if (name) SysFreeString(name);
-            if (n == L"Windows 输入体验") {
+            if (isHostName(n)) {
                 findPanelRaw(uia, w.get(), 0, &panel_raw);
             }
         }
@@ -209,26 +259,7 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out) {
     }
     if (!panel_raw) return false;
     ComPtr<IUIAutomationElement> panel(panel_raw);
-
-    ComPtr<IUIAutomationElementArray> arr;
-    if (!getChildren(uia, panel.get(), arr.put()) || !arr) return false;
-    int len = 0;
-    arr->get_Length(&len);
-    static const std::wstring kButtons[] = {L"上一页", L"下一页", L"表情符号和符号", L"搜索建议"};
-    for (int i = 0; i < len; ++i) {
-        ComPtr<IUIAutomationElement> child;
-        if (FAILED(arr->GetElement(i, child.put())) || !child) continue;
-        CONTROLTYPEID ct = 0;
-        child->get_CurrentControlType(&ct);
-        if (ct != UIA_ListItemControlTypeId) continue;
-        BSTR name = nullptr;
-        child->get_CurrentName(&name);
-        const std::wstring n = bstrToWide(name);
-        if (name) SysFreeString(name);
-        if (n.empty()) continue;
-        if (std::find(std::begin(kButtons), std::end(kButtons), n) != std::end(kButtons)) continue;
-        out.push_back(n);
-    }
+    collectListItems(uia, panel.get(), 0, out);
     return !out.empty();
 }
 
@@ -267,6 +298,7 @@ private:
             return;
         }
         bool had_items = false;
+        double last_dbg = 0.0;
         while (running_.load()) {
             const bool active = keyActive(2.0);
             if (active || had_items) {
@@ -292,6 +324,12 @@ private:
                     s.candidates = std::move(items);
                     latest_ = std::move(s);
                 } else {
+                    const double t = nowSeconds();
+                    if (t - last_dbg > 2.0) {
+                        last_dbg = t;
+                        std::cout << "[dbg] key received, but UIA candidate panel not found/empty; "
+                                  << "check: Microsoft Pinyin active, typing in a non-admin window\n";
+                    }
                     if (had_items) {
                         had_items = false;
                         clearTyped();
@@ -302,6 +340,12 @@ private:
                 std::this_thread::sleep_for(std::chrono::milliseconds(active ? 120 : 500));
             } else {
                 if (typedStale(1.5)) clearTyped();
+                const double t = nowSeconds();
+                if (t - last_dbg > 2.0) {
+                    last_dbg = t;
+                    std::cout << "[dbg] no key activity (WH_KEYBOARD_LL); "
+                              << "type in another window, or run as admin for elevated apps\n";
+                }
                 std::this_thread::sleep_for(std::chrono::milliseconds(500));
             }
         }
