@@ -45,6 +45,7 @@ public:
     }
     T* get() const { return p_; }
     T** put() { return &p_; }
+    T* detach() noexcept { T* p = p_; p_ = nullptr; return p; }
     T* operator->() const { return p_; }
     explicit operator bool() const { return p_ != nullptr; }
 private:
@@ -197,8 +198,7 @@ bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
         if (name) SysFreeString(name);
         if (id) SysFreeString(id);
         if (isCandidateContainer(ct, n, aid)) {
-            *out = child.get();
-            child = ComPtr<IUIAutomationElement>(); // 释放 RAII 管理权
+            *out = child.detach(); // 转移所有权，不 Release
             return true;
         }
         if (findPanelRaw(uia, child.get(), depth + 1, out)) return true;
