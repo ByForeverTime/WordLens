@@ -76,4 +76,12 @@ void test_state_machine() {
     CHECK(ctl.acceptCandidateSnapshot(mid));
     CHECK(ctl.currentSnapshot().revision == 42);
     CHECK(ctl.currentSnapshot().candidates[0] == L"视频");
+
+    // 应用启动时默认开启主面板，F11 可收起到托盘
+    AppController startup(true, Mode::Ime, true);
+    CHECK(startup.enabled());
+    CHECK(startup.shouldReadCandidates());
+    CHECK(!startup.toggleEnabled());
+    CHECK(!startup.enabled());
+    CHECK(startup.sentinelActive());
 }

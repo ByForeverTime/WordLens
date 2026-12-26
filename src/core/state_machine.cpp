@@ -2,8 +2,8 @@
 
 namespace wordlens {
 
-AppController::AppController(bool sentinel_while_off, Mode initial_mode)
-    : enabled_(false),
+AppController::AppController(bool sentinel_while_off, Mode initial_mode, bool initial_enabled)
+    : enabled_(initial_enabled),
       mode_(static_cast<int>(initial_mode == Mode::Prefix ? Mode::Prefix : Mode::Ime)),
       sentinel_while_off_(sentinel_while_off) {}
 

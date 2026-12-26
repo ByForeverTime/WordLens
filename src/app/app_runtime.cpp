@@ -9,7 +9,7 @@ AppRuntime::AppRuntime(platform::IOverlayView& view,
                        platform::IPlatformServices& services,
                        const platform::UiSettings& settings)
     : view_(view), services_(services), settings_(settings),
-      controller_(true, settings.initial_mode) {}
+      controller_(true, settings.initial_mode, true) {}
 
 AppRuntime::~AppRuntime() {
     if (provider_) provider_->stop();
@@ -55,8 +55,11 @@ bool AppRuntime::init(const std::filesystem::path& data_dir,
     provider_ = services_.createCandidateProvider();
     if (provider_) provider_->init(ProviderContext{});
 
-    dict_dir_ = dict_dir; // 延迟到首次 F11 开启时加载，关闭态不占词典内存
+    dict_dir_ = dict_dir; // 词典后台加载，面板先显示等待帧
     controller_.setEmptyHoldTicks(static_cast<size_t>(settings_.empty_hold_ticks));
+    // 默认启动即显示主面板（而不是最小化到托盘）；F11 可随时隐藏并停用功能
+    onShowPanel();
+    ensureDictionaryLoaded();
     return true;
 }
 

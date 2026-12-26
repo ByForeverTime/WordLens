@@ -92,9 +92,8 @@ void test_app_render_hold() {
     settings.initial_mode = Mode::Ime;
     AppRuntime runtime(view, services, settings);
     CHECK(runtime.init(tmp, tmp / "no_dict"));
-    CHECK(!runtime.dictReady()); // 关闭态不加载词典
-
-    runtime.onToggleEnabled();
+    CHECK(runtime.controller().enabled()); // 默认启动即显示并启用主面板
+    CHECK(view.visible());
     for (int i = 0; i < 100 && !runtime.dictReady(); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }

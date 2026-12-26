@@ -15,7 +15,8 @@ namespace wordlens {
 class AppController {
 public:
     // sentinel_while_off：关闭态是否保留极轻哨兵（仅判断是否有候选窗，不缓存文字）
-    explicit AppController(bool sentinel_while_off = true, Mode initial_mode = Mode::Ime);
+    explicit AppController(bool sentinel_while_off = true, Mode initial_mode = Mode::Ime,
+                           bool initial_enabled = false);
 
     bool enabled() const noexcept { return enabled_.load(); }
     Mode mode() const noexcept { return static_cast<Mode>(mode_.load()); }
