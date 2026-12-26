@@ -49,6 +49,12 @@ void ImeMonitor::stop() {
     if (instance_ == this) instance_ = nullptr;
 }
 
+void ImeMonitor::setHotkeyFallback(std::function<void(int)> on_hotkey,
+                                   std::function<bool(int)> should_handle) {
+    on_hotkey_ = std::move(on_hotkey);
+    should_handle_hotkey_ = std::move(should_handle);
+}
+
 std::wstring ImeMonitor::typed() const {
     std::lock_guard<std::mutex> lk(mu_);
     return typed_;
@@ -75,12 +81,26 @@ LRESULT CALLBACK ImeMonitor::hookProc(int nCode, WPARAM wp, LPARAM lp) {
     if (!self || nCode != HC_ACTION || (wp != WM_KEYDOWN && wp != WM_SYSKEYDOWN)) {
         return CallNextHookEx(nullptr, nCode, wp, lp);
     }
+    const auto* ks = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
+    const DWORD vk = ks->vkCode;
+
+    // 热键兜底必须在 enabled 门控之前：关闭态也要能用 F11 重新开启。
+    // 只处理 RegisterHotKey 失败的槽位，且不吞键（始终 CallNextHookEx）。
+    if (self->on_hotkey_ && (vk == VK_F11 || vk == VK_F12)) {
+        const int slot = (vk == VK_F11) ? 0 : 1;
+        static ULONGLONG last_fallback_ms[2] = {0, 0};
+        const ULONGLONG now_ms = GetTickCount64();
+        if (now_ms - last_fallback_ms[slot] > 150 &&
+            self->should_handle_hotkey_ && self->should_handle_hotkey_(slot)) {
+            last_fallback_ms[slot] = now_ms;
+            self->on_hotkey_(slot);
+        }
+    }
+
     // 关闭态：不记录任何输入内容与时间戳
     if (self->enabled_ && !self->enabled_()) {
         return CallNextHookEx(nullptr, nCode, wp, lp);
     }
-    const auto* ks = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lp);
-    const DWORD vk = ks->vkCode;
     const int mode = self->mode_ ? self->mode_() : 1;
 
     {

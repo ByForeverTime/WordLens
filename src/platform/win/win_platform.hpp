@@ -60,6 +60,7 @@ private:
     HWINEVENTHOOK sentinel_hook_ = nullptr;
     std::atomic<bool> sentinel_seen_{false};
     int registered_slots_ = 0;
+    std::atomic<bool> hotkey_ok_[2]{};
 };
 
 } // namespace wordlens::platform::win

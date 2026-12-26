@@ -56,8 +56,13 @@ bool AppRuntime::init(const std::filesystem::path& data_dir,
     provider_ = services_.createCandidateProvider();
     if (provider_) provider_->init(ProviderContext{});
 
-    loadDictionaryAsync(dict_dir);
+    dict_dir_ = dict_dir; // 延迟到首次 F11 开启时加载，关闭态不占词典内存
     return true;
+}
+
+void AppRuntime::ensureDictionaryLoaded() {
+    if (dict_requested_.exchange(true)) return;
+    loadDictionaryAsync(dict_dir_);
 }
 
 void AppRuntime::loadDictionaryAsync(const std::filesystem::path& dict_dir) {
@@ -93,8 +98,12 @@ void AppRuntime::syncProvider() {
 void AppRuntime::onToggleEnabled() {
     const bool now = controller_.toggleEnabled();
     services_.logDiag(now ? L"[app] F11 -> enabled" : L"[app] F11 -> disabled");
-    if (now) onShowPanel();
-    else view_.hide();
+    if (now) {
+        ensureDictionaryLoaded();
+        onShowPanel();
+    } else {
+        view_.hide();
+    }
     // Provider 启停由 80ms tick 中的 ProviderLifecycle 统一驱动，
     // 热键回调保持微秒级，避免同步 join 后台线程导致界面卡死。
 }
@@ -103,6 +112,10 @@ void AppRuntime::onToggleMode() {
     const Mode m = controller_.toggleMode();
     services_.logDiag(m == Mode::Ime ? L"[app] F12 -> mode Ime" : L"[app] F12 -> mode Prefix");
     if (controller_.enabled()) onShowPanel();
+    else {
+        services_.showNotice(m == Mode::Ime ? L"已切换：模式一（IME 候选翻译）"
+                                            : L"已切换：模式二（英文前缀补全）");
+    }
 }
 
 void AppRuntime::onShowPanel() {

@@ -72,17 +72,27 @@ WinPlatform::~WinPlatform() {
 }
 
 bool WinPlatform::registerHotkey(HotkeyBinding binding, int slot) {
-    if (!msg_hwnd_ || binding.key == KeyCode::None) return false;
-    const UINT vk = static_cast<UINT>(binding.key);
-    if (!RegisterHotKey(msg_hwnd_, slot, modifiersOf(binding), vk)) return false;
-    registered_slots_ |= (1 << slot);
-    return true;
+    bool ok = false;
+    if (msg_hwnd_ && binding.key != KeyCode::None && slot >= 0 && slot < 2) {
+        const UINT vk = static_cast<UINT>(binding.key);
+        const UINT mods = modifiersOf(binding);
+        ok = RegisterHotKey(msg_hwnd_, slot, mods, vk) != FALSE;
+        if (!ok) {
+            WL_LOG_WARN(L"[hotkey] register failed slot=%d vk=0x%02x mods=0x%x err=%lu (fallback via keyboard hook)",
+                        slot, vk, mods, GetLastError());
+        }
+    }
+    if (slot >= 0 && slot < 2) hotkey_ok_[slot].store(ok);
+    if (ok) registered_slots_ |= (1 << slot);
+    WL_LOG_INFO(L"[hotkey] register slot=%d ok=%d", slot, ok ? 1 : 0);
+    return ok;
 }
 
 void WinPlatform::unregisterHotkeys() {
     if (!msg_hwnd_) return;
     for (int slot = 0; slot < 2; ++slot) {
         if (registered_slots_ & (1 << slot)) UnregisterHotKey(msg_hwnd_, slot);
+        hotkey_ok_[slot].store(false);
     }
     registered_slots_ = 0;
 }
@@ -205,6 +215,15 @@ std::unique_ptr<ICandidateProvider> WinPlatform::createCandidateProvider() {
 void WinPlatform::startInputMonitor(std::function<void(wchar_t)> on_letter,
                                     std::function<void()> on_backspace,
                                     std::function<void()> on_clear) {
+    monitor_.setHotkeyFallback(
+        [this](int slot) {
+            WL_LOG_INFO(L"[hotkey] fallback slot=%d", slot);
+            // 只向主线程投递消息，绝不在 WH_KEYBOARD_LL 回调里做窗口/托盘操作
+            if (msg_hwnd_) PostMessageW(msg_hwnd_, WM_HOTKEY, static_cast<WPARAM>(slot), 0);
+        },
+        [this](int slot) {
+            return slot >= 0 && slot < 2 && !hotkey_ok_[slot].load();
+        });
     monitor_.start(gate_enabled_, gate_mode_,
                    std::move(on_letter), std::move(on_backspace), std::move(on_clear));
     g_platform_instance = this;

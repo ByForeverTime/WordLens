@@ -23,6 +23,10 @@ public:
                std::function<void()> on_backspace,
                std::function<void()> on_clear);
     void stop();
+    // RegisterHotKey 冲突时的兜底：在全局键盘钩子中识别 F11/F12（不吞键），
+    // 仅对 should_handle(slot) 为 true 的槽位触发，避免与已注册热键重复。
+    void setHotkeyFallback(std::function<void(int)> on_hotkey,
+                           std::function<bool(int)> should_handle);
 
     std::wstring typed() const;
     bool active(double window = 2.0) const;
@@ -41,6 +45,8 @@ private:
     std::function<void(wchar_t)> on_letter_;
     std::function<void()> on_backspace_;
     std::function<void()> on_clear_;
+    std::function<void(int)> on_hotkey_;
+    std::function<bool(int)> should_handle_hotkey_;
     HHOOK hook_ = nullptr;
     std::thread worker_;
     std::atomic<bool> running_{false};
