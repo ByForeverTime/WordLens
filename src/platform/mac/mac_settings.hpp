@@ -163,6 +163,21 @@ inline bool edit(UiSettings& s, const std::filesystem::path& data) {
             [alert runModal];
         }
     });
+    NSView* advanced = page(tabs, @"高级");
+    label(advanced, @"刷新与读取节奏 · 保存后立即生效", 18, 365, 530, true);
+    auto tick = number(advanced, @"主循环刷新间隔", 18, 318, s.tick_interval_ms, 30, 500);
+    label(advanced, @"毫秒 · 默认 80", 336, 318, 228);
+    auto active = number(advanced, @"AX 活跃读取间隔", 18, 272, s.uia_poll_ms, 50, 1000);
+    label(advanced, @"毫秒 · 默认 120", 336, 272, 228);
+    auto idle = number(advanced, @"AX 空闲读取间隔", 18, 226, s.uia_idle_ms, 100, 2000);
+    label(advanced, @"毫秒 · 默认 300", 336, 226, 228);
+    auto hold = number(advanced, @"空候选确认次数", 18, 180, s.empty_hold_ticks, 1, 10);
+    label(advanced, @"次 · 连续读空才清屏", 336, 180, 228);
+    auto limit = number(advanced, @"每行释义条数", 18, 134, s.gloss_limit, 1, 6);
+    label(advanced, @"条 · 默认 3", 336, 134, 228);
+    label(advanced, @"说明", 18, 82, 310, true);
+    label(advanced, @"更短的读取间隔会增加系统开销。空闲间隔不得短于活跃间隔。", 18, 48, 538);
+    label(advanced, @"启动模式在下次启动时生效。当前模式请使用热键或菜单栏切换。", 18, 20, 538);
     dialog.accessoryView = tabs;
     for (;;) {
         auto result = [dialog runModal];
@@ -187,6 +202,12 @@ inline bool edit(UiSettings& s, const std::filesystem::path& data) {
             [tabs selectTabViewItemAtIndex:1];
             continue;
         }
+        if (!valid(tick, 30, 500) || !valid(active, 50, 1000) || !valid(idle, 100, 2000) ||
+            !valid(hold, 1, 10) || !valid(limit, 1, 6) || active.intValue > idle.intValue) {
+            dialog.informativeText = @"请检查高级数值范围，空闲间隔不得短于活跃间隔。";
+            [tabs selectTabViewItemAtIndex:2];
+            continue;
+        }
         s.log_path = std::filesystem::path(logPath.fileSystemRepresentation).wstring();
         s.wordbook_path = std::filesystem::path(bookPath.fileSystemRepresentation).wstring();
         break;
@@ -207,6 +228,11 @@ inline bool edit(UiSettings& s, const std::filesystem::path& data) {
     s.enable_log = enabled.state == NSControlStateValueOn;
     s.log_level = int(level.indexOfSelectedItem);
     s.log_max_kb = maxKB.intValue;
+    s.tick_interval_ms = tick.intValue;
+    s.uia_poll_ms = active.intValue;
+    s.uia_idle_ms = idle.intValue;
+    s.empty_hold_ticks = hold.intValue;
+    s.gloss_limit = limit.intValue;
     return true;
 }
 

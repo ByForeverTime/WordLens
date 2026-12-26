@@ -213,13 +213,12 @@ int main() {
         auto view = macos::makeOverlay();
         app::AppRuntime runtime(*view, services, settings);
         services.runtime = &runtime;
-        runtime.setSettingsCallback([&] { services.editSettings(); });
+        macos::configureSampling(settings.uia_poll_ms, settings.uia_idle_ms);
         runtime.init(services.data, dict);
         auto* overlay = view.get();
         auto* svc = &services;
         bool haveZh = fs::exists(dict / "cedict.txt"), haveEn = fs::exists(dict / "ecdict.csv");
-        NSTimer* timer = [NSTimer scheduledTimerWithTimeInterval:settings.tick_interval_ms / 1000.0 repeats:YES
-            block:^(NSTimer*) {
+        auto refresh = ^(NSTimer*) {
                 auto& app = *svc->runtime;
                 svc->syncMonitor();
                 if (app.controller().enabled()) {
@@ -234,7 +233,21 @@ int main() {
                     macos::setOverlayHint(*overlay, hint);
                 }
                 app.tick();
-            }];
+        };
+        NSTimer* timer = [NSTimer scheduledTimerWithTimeInterval:settings.tick_interval_ms / 1000.0
+                                                        repeats:YES block:refresh];
+        runtime.setSettingsCallback([&] {
+            UiSettings before = runtime.settings();
+            services.editSettings();
+            const auto& after = runtime.settings();
+            if (before.uia_poll_ms != after.uia_poll_ms || before.uia_idle_ms != after.uia_idle_ms)
+                macos::configureSampling(after.uia_poll_ms, after.uia_idle_ms);
+            if (before.tick_interval_ms != after.tick_interval_ms) {
+                [timer invalidate];
+                timer = [NSTimer scheduledTimerWithTimeInterval:after.tick_interval_ms / 1000.0
+                                                       repeats:YES block:refresh];
+            }
+        });
         [NSApp run];
         [timer invalidate];
         services.stopMonitor();
