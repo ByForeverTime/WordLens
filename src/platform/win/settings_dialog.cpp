@@ -1,5 +1,8 @@
 #include "settings_dialog.hpp"
 
+#include "app_icon.hpp"
+#include "log/log.hpp"
+
 #include <algorithm>
 #include <cctype>
 
@@ -9,6 +12,7 @@ namespace {
 const wchar_t* kClassName = L"WordLensSettingsWnd";
 constexpr int kTheme = 1001, kLayout = 1002, kFont = 1003, kRatio = 1004;
 constexpr int kNumbers = 1005, kTransparent = 1006, kToggle = 1007, kMode = 1008, kSave = 1009;
+constexpr int kLog = 1010;
 
 void addLabel(HWND parent, const wchar_t* text, int x, int y, int w = 100) {
     CreateWindowW(L"STATIC", text, WS_CHILD | WS_VISIBLE, x, y, w, 22,
@@ -66,13 +70,15 @@ void SettingsDialog::show(HWND owner) {
     wc.lpfnWndProc = &SettingsDialog::wndProc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
+    wc.hIcon = loadAppIcon();
+    wc.hIconSm = wc.hIcon;
     wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
     wc.lpszClassName = kClassName;
     RegisterClassExW(&wc);
 
     hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW, kClassName, L"WordLens 设置",
                             WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                            CW_USEDEFAULT, 0, 350, 370, owner, nullptr,
+                            CW_USEDEFAULT, 0, 350, 400, owner, nullptr,
                             wc.hInstance, this);
     SetWindowLongPtrW(hwnd_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
 
@@ -117,21 +123,28 @@ void SettingsDialog::show(HWND owner) {
                                      GetModuleHandleW(nullptr), nullptr);
     SendMessageW(chk_transparent_, BM_SETCHECK, settings_.transparent ? BST_CHECKED : BST_UNCHECKED, 0);
 
-    addLabel(hwnd_, L"开关热键", x, 244, 80);
+    chk_log_ = CreateWindowW(L"BUTTON", L"启用诊断日志（默认关闭）",
+                             WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
+                             x, 236, 260, 22, hwnd_,
+                             reinterpret_cast<HMENU>(static_cast<INT_PTR>(kLog)),
+                             GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(chk_log_, BM_SETCHECK, settings_.enable_log ? BST_CHECKED : BST_UNCHECKED, 0);
+
+    addLabel(hwnd_, L"开关热键", x, 272, 80);
     edit_toggle_ = CreateWindowW(L"EDIT", keyToString(settings_.toggle_key.key).c_str(),
                                  WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-                                 110, 242, 90, 22, hwnd_,
+                                 110, 270, 90, 22, hwnd_,
                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(kToggle)),
                                  GetModuleHandleW(nullptr), nullptr);
-    addLabel(hwnd_, L"模式热键", 210, 244, 80);
+    addLabel(hwnd_, L"模式热键", 210, 272, 80);
     edit_mode_ = CreateWindowW(L"EDIT", keyToString(settings_.mode_key.key).c_str(),
                                WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL,
-                               300, 242, 34, 22, hwnd_,
+                               300, 270, 34, 22, hwnd_,
                                reinterpret_cast<HMENU>(static_cast<INT_PTR>(kMode)),
                                GetModuleHandleW(nullptr), nullptr);
 
     CreateWindowW(L"BUTTON", L"保存并关闭", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
-                  110, 290, 130, 28, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSave)),
+                  110, 330, 130, 28, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kSave)),
                   GetModuleHandleW(nullptr), nullptr);
 
     RECT rc{};
@@ -153,6 +166,8 @@ void SettingsDialog::apply() {
     settings_.en_ratio = ri == 0 ? 0.8 : ri == 1 ? 0.9 : ri == 2 ? 1.0 : 1.15;
     settings_.show_numbers = SendMessageW(chk_numbers_, BM_GETCHECK, 0, 0) == BST_CHECKED;
     settings_.transparent = SendMessageW(chk_transparent_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    settings_.enable_log = SendMessageW(chk_log_, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    wordlens::base::Logger::instance().setEnabled(settings_.enable_log);
 
     wchar_t buf[32] = {};
     GetWindowTextW(edit_toggle_, buf, 32);

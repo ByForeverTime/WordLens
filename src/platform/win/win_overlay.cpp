@@ -1,5 +1,5 @@
 #include "win_overlay.hpp"
-#include "diag_log.hpp"
+#include "log/log.hpp"
 
 #ifdef _MSC_VER
 #pragma warning(disable : 4238) // RECT 临时量取地址仅在 MSVC 下作为扩展允许
@@ -51,7 +51,7 @@ bool WinOverlay::init(const PanelCallbacks& cb) {
 
 void WinOverlay::show() {
     if (!hwnd_) return;
-    diagLog(L"[view] show");
+    WL_LOG_INFO(L"[view] show");
     visible_ = true;
     shown_at_ = GetTickCount64();
     last_key_.clear(); // 重新显示时强制重绘一帧
@@ -60,7 +60,7 @@ void WinOverlay::show() {
 
 void WinOverlay::hide() {
     if (!hwnd_) return;
-    diagLog(L"[view] hide");
+    WL_LOG_INFO(L"[view] hide");
     visible_ = false;
     ShowWindow(hwnd_, SW_HIDE);
 }
@@ -362,7 +362,7 @@ LRESULT CALLBACK WinOverlay::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             const int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
             const int hit = self->hitTest(x, y);
             self->pressed_hit_ = hit;
-            diagLog(L"[view] down x=%d y=%d hit=%d w=%d h=%d", x, y, hit, self->w_, self->h_);
+            WL_LOG_INFO(L"[view] down x=%d y=%d hit=%d w=%d h=%d", x, y, hit, self->w_, self->h_);
             if (hit == -1) {
                 SetCapture(hwnd);
                 self->dragging_ = true;
@@ -386,7 +386,7 @@ LRESULT CALLBACK WinOverlay::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
             const int hit = self->hitTest(x, y);
             const int pressed = self->pressed_hit_;
             self->pressed_hit_ = -2;
-            diagLog(L"[view] up x=%d y=%d hit=%d pressed=%d", x, y, hit, pressed);
+            WL_LOG_INFO(L"[view] up x=%d y=%d hit=%d pressed=%d", x, y, hit, pressed);
             if (self->dragging_) {
                 self->dragging_ = false;
                 ReleaseCapture();
@@ -401,7 +401,7 @@ LRESULT CALLBACK WinOverlay::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 if (GetTickCount64() - self->shown_at_ >= 800 && self->cb_.on_hide) {
                     self->cb_.on_hide();
                 } else {
-                    diagLog(L"[view] ignore X click within guard window");
+                    WL_LOG_INFO(L"[view] ignore X click within guard window");
                 }
             } else if (hit >= 2) {
                 const size_t idx = static_cast<size_t>(hit - 2);

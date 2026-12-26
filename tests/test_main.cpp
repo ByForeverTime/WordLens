@@ -5,6 +5,7 @@ void test_dictionary();
 void test_translator();
 void test_wordbook();
 void test_ui_stability();
+void test_log();
 
 int main() {
     test_state_machine();
@@ -12,6 +13,7 @@ int main() {
     test_translator();
     test_wordbook();
     test_ui_stability();
+    test_log();
 
     std::cout << "[wordlens] checks=" << wordlens::test::checks
               << ", failures=" << wordlens::test::failures << "\n";

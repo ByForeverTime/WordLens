@@ -1,6 +1,7 @@
 #include "win_platform.hpp"
 
-#include "diag_log.hpp"
+#include "app_icon.hpp"
+#include "log/log.hpp"
 #include "ms_pinyin_provider.hpp"
 
 #include <shellapi.h>
@@ -49,7 +50,7 @@ LRESULT CALLBACK msgWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     if (msg == WM_DESTROY) {
-        diagLog(L"[exit] WM_DESTROY on message window");
+        WL_LOG_INFO(L"[exit] WM_DESTROY on message window");
         PostQuitMessage(0);
         return 0;
     }
@@ -93,6 +94,8 @@ HWND WinPlatform::ensureMessageWindow() {
     wc.lpfnWndProc = &msgWndProc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.lpszClassName = kTrayClass;
+    wc.hIcon = loadAppIcon();
+    wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
     msg_hwnd_ = CreateWindowExW(0, kTrayClass, L"WordLens", 0,
                                 CW_USEDEFAULT, 0, 0, 0, nullptr, nullptr,
@@ -110,7 +113,7 @@ bool WinPlatform::initTray(const TrayCallbacks& cb) {
     nid.uID = kTrayId;
     nid.uCallbackMessage = kTrayMsg;
     nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
-    nid.hIcon = LoadIconW(nullptr, MAKEINTRESOURCEW(32512));
+    nid.hIcon = loadAppIcon();
     wcscpy_s(nid.szTip, L"WordLens · 候选词双语辅助");
     return Shell_NotifyIconW(NIM_ADD, &nid) != FALSE;
 }
@@ -130,7 +133,7 @@ void WinPlatform::onTrayMessage(WPARAM wp, LPARAM lp) {
     const UINT cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY,
                                     pt.x, pt.y, 0, msg_hwnd_, nullptr);
     DestroyMenu(menu);
-    diagLog(L"[tray] menu cmd=%u", cmd);
+    WL_LOG_INFO(L"[tray] menu cmd=%u", cmd);
     switch (cmd) {
         case kMenuShow: if (tray_cb_.on_toggle_enabled) tray_cb_.on_toggle_enabled(); break;
         case kMenuMode: if (tray_cb_.on_toggle_mode) tray_cb_.on_toggle_mode(); break;
@@ -141,13 +144,13 @@ void WinPlatform::onTrayMessage(WPARAM wp, LPARAM lp) {
 }
 
 void WinPlatform::onHotkey(int slot) {
-    diagLog(L"[hotkey] slot=%d", slot);
+    WL_LOG_INFO(L"[hotkey] slot=%d", slot);
     if (slot == 0 && tray_cb_.on_toggle_enabled) tray_cb_.on_toggle_enabled();
     else if (slot == 1 && tray_cb_.on_toggle_mode) tray_cb_.on_toggle_mode();
 }
 
 void WinPlatform::logDiag(const std::wstring& line) {
-    diagLogLine(line);
+    WL_LOG_INFO(L"%s", line.c_str());
 }
 
 void WinPlatform::showNotice(const std::wstring& msg) {

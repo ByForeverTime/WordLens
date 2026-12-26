@@ -49,6 +49,7 @@ struct UiSettings {
     double en_ratio = 0.9;     // 0.8 / 0.9 / 1.0 / 1.15
     bool show_numbers = true;
     bool transparent = false;
+    bool enable_log = false;   // 诊断日志默认关闭
     HotkeyBinding toggle_key{KeyCode::F11, false, false, false};
     HotkeyBinding mode_key{KeyCode::F12, false, false, false};
     Mode initial_mode = Mode::Ime;

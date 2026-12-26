@@ -7,7 +7,7 @@
 
 #include "../../app/app_runtime.hpp"
 #include "../platform.hpp"
-#include "diag_log.hpp"
+#include "log/log.hpp"
 #include "settings_dialog.hpp"
 #include "win_overlay.hpp"
 #include "win_platform.hpp"
@@ -53,7 +53,7 @@ fs::path localAppDataDir() {
 namespace {
 LONG WINAPI crashFilter(PEXCEPTION_POINTERS info) {
     if (info && info->ExceptionRecord) {
-        wordlens::platform::win::diagLog(L"[crash] code=0x%08x addr=%p",
+        WL_LOG_ERROR(L"[crash] code=0x%08x addr=%p",
                                           info->ExceptionRecord->ExceptionCode,
                                           info->ExceptionRecord->ExceptionAddress);
     }
@@ -63,7 +63,6 @@ LONG WINAPI crashFilter(PEXCEPTION_POINTERS info) {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     SetUnhandledExceptionFilter(&crashFilter);
-    wordlens::platform::win::diagLog(L"[boot] WordLens start");
     enableDpiAwareness();
 
     HANDLE mutex = CreateMutexW(nullptr, FALSE, L"WordLensSingleInstance");
@@ -82,6 +81,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
 
     wordlens::platform::UiSettings settings;
     wordlens::platform::loadSettings(data_dir / "settings.json", settings);
+
+    // 日志默认关闭；通过设置里的 enable_log 或 --log 命令行参数显式开启
+    const bool cmd_log = wcsstr(GetCommandLineW(), L"--log") != nullptr;
+    auto& logger = wordlens::base::Logger::instance();
+    logger.setDataDir(data_dir);
+    logger.setEnabled(settings.enable_log || cmd_log);
+    WL_LOG_INFO(L"[boot] WordLens start (log=%d)", logger.enabled() ? 1 : 0);
 
     wordlens::platform::win::WinPlatform platform;
     wordlens::platform::win::WinOverlay overlay;

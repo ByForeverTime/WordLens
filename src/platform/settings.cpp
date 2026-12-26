@@ -74,6 +74,8 @@ bool loadSettings(const std::filesystem::path& path, UiSettings& out) {
                 out.show_numbers = (v == "1" || lower(v) == "true");
             } else if (k == "transparent") {
                 out.transparent = (v == "1" || lower(v) == "true");
+            } else if (k == "enable_log") {
+                out.enable_log = (v == "1" || lower(v) == "true");
             } else if (k == "toggle_key") {
                 out.toggle_key.key = parseKey(v);
             } else if (k == "mode_key") {
@@ -107,6 +109,7 @@ bool saveSettings(const std::filesystem::path& path, const UiSettings& s) {
     out << "en_ratio=" << s.en_ratio << "\n";
     out << "show_numbers=" << (s.show_numbers ? 1 : 0) << "\n";
     out << "transparent=" << (s.transparent ? 1 : 0) << "\n";
+    out << "enable_log=" << (s.enable_log ? 1 : 0) << "\n";
     out << "toggle_key=" << keyName(s.toggle_key.key) << "\n";
     out << "mode_key=" << keyName(s.mode_key.key) << "\n";
     out << "initial_mode=" << (s.initial_mode == Mode::Prefix ? 2 : 1) << "\n";

@@ -20,6 +20,12 @@ add_library(wordlens_core STATIC
 )
 target_include_directories(wordlens_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
 
+# 基础库：日志等通用能力，平台无关，供 core/app/platform 复用
+add_library(wordlens_base STATIC
+    src/base/log/log.cpp
+)
+target_include_directories(wordlens_base PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/base)
+
 enable_testing()
 add_executable(wordlens_tests
     tests/test_main.cpp
@@ -28,8 +34,9 @@ add_executable(wordlens_tests
     tests/test_translator.cpp
     tests/test_wordbook.cpp
     tests/test_ui_stability.cpp
+    tests/test_log.cpp
 )
-target_link_libraries(wordlens_tests PRIVATE wordlens_core)
+target_link_libraries(wordlens_tests PRIVATE wordlens_core wordlens_base)
 add_test(NAME wordlens_unit_tests COMMAND wordlens_tests)
 
 # 链路验证工具：控制台读取微软拼音候选（实现 ICandidateProvider 契约）
@@ -45,7 +52,7 @@ add_library(wordlens_platform STATIC
     src/platform/settings.cpp
 )
 target_include_directories(wordlens_platform PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/platform)
-target_link_libraries(wordlens_platform PUBLIC wordlens_core)
+target_link_libraries(wordlens_platform PUBLIC wordlens_core wordlens_base)
 
 add_library(wordlens_app STATIC
     src/app/app_runtime.cpp
@@ -61,13 +68,16 @@ if(WIN32)
         src/platform/win/ime_monitor.cpp
         src/platform/win/ms_pinyin_provider.cpp
         src/platform/win/settings_dialog.cpp
-        src/platform/win/diag_log.cpp
     )
     target_include_directories(wordlens_win PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/win)
     target_compile_definitions(wordlens_win PUBLIC NOMINMAX)
     target_link_libraries(wordlens_win PUBLIC wordlens_app
         user32 gdi32 shell32 ole32 oleaut32 advapi32 comctl32)
 
-    add_executable(WordLens WIN32 src/platform/win/win_main.cpp)
+    add_executable(WordLens WIN32
+        src/platform/win/win_main.cpp
+        src/platform/win/wordlens.rc
+    )
+    target_include_directories(WordLens PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/platform/win)
     target_link_libraries(WordLens PRIVATE wordlens_win)
 endif()

@@ -30,6 +30,7 @@ private:
     HWND combo_ratio_ = nullptr;
     HWND chk_numbers_ = nullptr;
     HWND chk_transparent_ = nullptr;
+    HWND chk_log_ = nullptr;
     HWND edit_toggle_ = nullptr;
     HWND edit_mode_ = nullptr;
 };
