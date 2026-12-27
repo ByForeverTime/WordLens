@@ -12,11 +12,12 @@ namespace {
 
 struct Options {
     int pid = 0, interval = 200;
-    bool discover = false, tree = false, once = false, test = false, point = false;
+    bool discover = false, tree = false, once = false, test = false, point = false, apple = false;
 };
 
 void usage() {
-    puts("mac_ime_probe [--discover | --pid PID | --point] [--tree] [--once] [--interval 100..2000]\n"
+    puts("mac_ime_probe [--discover | --pid PID | --point | --apple] [--tree] [--once] [--interval 100..2000]\n"
+         "  --apple     苹果拼音服务入口和插入点命中诊断，默认只显示统计；加 --tree 显示服务文本\n"
          "  --point     苹果简体拼音：鼠标悬停候选栏，比较窗口和 AX 命中，不读文字\n"
          "  默认自动跟随输入源，显示匹配进程可见窗口的 AX 文本（非最终候选解析）。\n"
          "  --discover  报告窗口新增(+)、消失(-)、位置/尺寸/层级变化(~)，不读文本\n"
@@ -205,13 +206,152 @@ void inspectPoint(NSArray* windows, NSMutableString* out) {
     }
 }
 
+NSArray* elements(id value) {
+    if (!value) return @[];
+    if ([value isKindOfClass:NSArray.class]) return value;
+    return CFGetTypeID((__bridge CFTypeRef)value) == AXUIElementGetTypeID() ? @[value] : @[];
+}
+
+struct AppleScan {
+    NSMutableString* out;
+    bool tree;
+    NSMutableSet* hosts = [NSMutableSet set];
+    NSMutableSet* seen = [NSMutableSet set];
+    int texts = 0;
+    std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now() + std::chrono::milliseconds(600);
+
+    bool stop() const {
+        return seen.count >= 160 || std::chrono::steady_clock::now() >= end || IsSecureEventInputEnabled();
+    }
+
+    // 即使系统服务返回了编辑器节点，也不跟随到其他进程读取文字。
+    void inspect(id value, int depth = 0) {
+        if (!value || depth > 8 || stop() || CFGetTypeID((__bridge CFTypeRef)value) != AXUIElementGetTypeID()) return;
+        auto node = (__bridge AXUIElementRef)value;
+        pid_t pid = 0;
+        if (AXUIElementGetPid(node, &pid) || ![hosts containsObject:@(pid)] || [seen containsObject:value]) return;
+        [seen addObject:value];
+        NSString* role = clean(attr(node, kAXRoleAttribute));
+        if (!role.length || [role hasPrefix:@"AXMenu"] || [role hasPrefix:@"AXText"] ||
+            [role isEqual:@"AXApplication"] || [role isEqual:@"AXWebArea"] ||
+            [attr(node, kAXSubroleAttribute) isEqual:@"AXSecureTextField"]) return;
+        for (auto key : {kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute}) {
+            if (stop()) return;
+            id raw = attr(node, key);
+            if ([raw isKindOfClass:NSAttributedString.class]) raw = [raw string];
+            NSString* text = clean(raw);
+            if (!text.length) continue;
+            ++texts;
+            if (tree) [out appendFormat:@"  [service] pid=%d %@ %@=%@\n", pid, role, (__bridge NSString*)key, text];
+        }
+        for (auto key : {kAXChildrenAttribute, CFSTR("AXChildrenInNavigationOrder"), kAXRowsAttribute}) {
+            if (stop()) return;
+            for (id child in elements(attr(node, key))) {
+                if (stop()) return;
+                inspect(child, depth + 1);
+            }
+        }
+    }
+
+    void routes(NSNumber* host) {
+        id owner = CFBridgingRelease(AXUIElementCreateApplication(host.intValue));
+        auto app = (__bridge AXUIElementRef)owner;
+        AXUIElementSetMessagingTimeout(app, 0.06f);
+        for (NSString* name in @[@"AXWindows", @"AXChildren", @"AXFocusedUIElement", @"AXFocusedWindow",
+                                  @"AXMainWindow", @"AXChildrenInNavigationOrder", @"AXFunctionRowTopLevelElements"]) {
+            if (stop()) return;
+            AXError status{};
+            NSArray* entries = elements(attr(app, (__bridge CFStringRef)name, &status));
+            [out appendFormat:@"[route] %@ %@ status=%d count=%lu", host, name, int(status), (unsigned long)entries.count];
+            for (id item in entries) {
+                if (stop()) break;
+                if (CFGetTypeID((__bridge CFTypeRef)item) != AXUIElementGetTypeID()) continue;
+                pid_t pid = 0;
+                AXUIElementGetPid((__bridge AXUIElementRef)item, &pid);
+                [out appendFormat:@" pid=%d", pid];
+            }
+            [out appendString:@"\n"];
+            for (id item in entries) { if (stop()) break; inspect(item); }
+        }
+    }
+
+    void caret() {
+        id system = CFBridgingRelease(AXUIElementCreateSystemWide());
+        auto ax = (__bridge AXUIElementRef)system;
+        AXUIElementSetMessagingTimeout(ax, 0.06f);
+        AXError status{};
+        id focus = attr(ax, kAXFocusedUIElementAttribute, &status);
+        if (!focus) { [out appendFormat:@"[caret] focus=%d\n", int(status)]; return; }
+        auto field = (__bridge AXUIElementRef)focus;
+        AXUIElementSetMessagingTimeout(field, 0.06f);
+        if ([attr(field, kAXSubroleAttribute) isEqual:@"AXSecureTextField"] || stop()) {
+            [out appendString:@"[caret] skipped\n"]; return;
+        }
+        id selection = attr(field, kAXSelectedTextRangeAttribute, &status);
+        CFRange range{};
+        if (!selection || CFGetTypeID((__bridge CFTypeRef)selection) != AXValueGetTypeID() ||
+            !AXValueGetValue((__bridge AXValueRef)selection, kAXValueTypeCFRange, &range) || range.location < 0) {
+            [out appendFormat:@"[caret] noRange=%d\n", int(status)]; return;
+        }
+        // 组合中系统可能选中整段拼音，只定位末端，不读取内容。
+        range.location += range.length;
+        range.length = 0;
+        AXValueRef insertion = AXValueCreate(kAXValueTypeCFRange, &range);
+        CFTypeRef raw = nullptr;
+        status = AXUIElementCopyParameterizedAttributeValue(field, kAXBoundsForRangeParameterizedAttribute, insertion, &raw);
+        CFRelease(insertion);
+        id bounds = CFBridgingRelease(raw);
+        CGRect r{};
+        if (!bounds || CFGetTypeID((__bridge CFTypeRef)bounds) != AXValueGetTypeID() ||
+            !AXValueGetValue((__bridge AXValueRef)bounds, kAXValueTypeCGRect, &r) || r.size.height <= 0) {
+            [out appendFormat:@"[caret] noBounds=%d\n", int(status)]; return;
+        }
+        pid_t editor = 0;
+        AXUIElementGetPid(field, &editor);
+        [out appendFormat:@"[caret] editor=%d", editor];
+        for (int dy : {16, -16, 40, -40}) {
+            if (stop()) break;
+            AXUIElementRef hit = nullptr;
+            status = AXUIElementCopyElementAtPosition(ax, CGRectGetMinX(r) + 24,
+                (dy > 0 ? CGRectGetMaxY(r) : CGRectGetMinY(r)) + dy, &hit);
+            id current = CFBridgingRelease(hit);
+            pid_t pid = 0;
+            if (current) AXUIElementGetPid(hit, &pid);
+            [out appendFormat:@" dy%d=%d@%d", dy, int(status), pid];
+            for (int i = 0; current && i < 4 && !stop(); ++i) {
+                auto node = (__bridge AXUIElementRef)current;
+                if (AXUIElementGetPid(node, &pid) || ![hosts containsObject:@(pid)]) break;
+                inspect(current);
+                current = attr(node, kAXParentAttribute);
+            }
+        }
+        [out appendString:@"\n"];
+    }
+
+    void run() {
+        for (NSString* bid in @[@"com.apple.inputmethod.SCIM", @"com.apple.SCIM-Container",
+                                @"com.apple.TextInputUI.xpc.CursorUIViewService"]) {
+            for (NSRunningApplication* app in [NSRunningApplication runningApplicationsWithBundleIdentifier:bid]) {
+                if (app.terminated || app.processIdentifier <= 0) continue;
+                [hosts addObject:@(app.processIdentifier)];
+                [out appendFormat:@"[host] %@ pid=%d\n", bid, app.processIdentifier];
+            }
+        }
+        for (NSNumber* host in [hosts.allObjects sortedArrayUsingSelector:@selector(compare:)]) routes(host);
+        if (!stop()) caret();
+        [out appendFormat:@"[summary] hosts=%lu nodes=%lu textFields=%d incomplete=%d\n",
+            (unsigned long)hosts.count, (unsigned long)seen.count, texts, int(stop())];
+    }
+};
+
 int run(Options opt) {
     if (!opt.discover && !AXIsProcessTrusted()) {
         puts(
             "未获得辅助功能权限。请在 系统设置 → 隐私与安全性 → 辅助功能 中允许启动探针的终端或系统列出的探针，然后重启终端再试。\n也可先运行 --discover，无需读取 AX 文本。");
         return 2;
     }
-    if (opt.point) puts("切到苹果简体拼音，输入 shipin，悬停在候选字上，保持鼠标不动按 Esc。仅输出命中窗口和节点结构，不读取文本。");
+    if (opt.apple) puts(opt.tree ? "仅用测试词，--tree 输出苹果服务文本。" : "苹果拼音入口与插入点诊断，不输出正文或候选文字。");
+    else if (opt.point) puts("切到苹果简体拼音，输入 shipin，悬停在候选字上，保持鼠标不动按 Esc。仅输出命中窗口和节点结构，不读取文本。");
     else puts(
         opt.discover
             ? "仅观察窗口元数据。请切到编辑器后反复输入 shipin 并按 Esc，寻找同步出现/消失的 PID。"
@@ -219,6 +359,8 @@ int run(Options opt) {
     puts("仅输出变化，Ctrl+C 停止。坐标单位为点；ms 为本轮扫描耗时。 ");
     NSDictionary* previous = nil;
     NSString* last = nil;
+    const auto started = std::chrono::steady_clock::now();
+    auto lastOutput = started;
     do {
         @autoreleasepool {
             auto start = std::chrono::steady_clock::now();
@@ -230,19 +372,33 @@ int run(Options opt) {
                 stringWithFormat:@"[IME] %@ id=%@ bundle=%@\n", sourceProperty(src, kTISPropertyLocalizedName),
                                  sourceID, bundle];
             if (src) CFRelease(src);
-            if (opt.point) {
+            if (opt.point || opt.apple) {
                 if (!scim) {
                     [out appendString:@"[等待] 当前不是苹果简体拼音\n"];
                 } else if (IsSecureEventInputEnabled()) {
                     [out appendString:@"[暂停] secureInput=1，系统安全输入开启，本轮未查询窗口或 AX\n"];
                 } else {
-                    [out appendString:@"[采样] secureInput=0\n"];
-                    NSArray* list = CFBridgingRelease(CGWindowListCopyWindowInfo(
-                        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
-                    if (!list) return 3;
-                    inspectPoint(list, out);
+                    if (opt.apple) {
+                        AppleScan{out, opt.tree}.run();
+                    } else {
+                        [out appendString:@"[采样] secureInput=0\n"];
+                        NSArray* list = CFBridgingRelease(CGWindowListCopyWindowInfo(
+                            kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+                        if (!list) return 3;
+                        inspectPoint(list, out);
+                    }
                 }
-                if (![last isEqualToString:out]) { puts(out.UTF8String); fflush(stdout); last = out; }
+                if (opt.apple && start - lastOutput >= std::chrono::seconds(1) && [last isEqualToString:out]) {
+                    printf("[+%.1fs] unchanged\n", std::chrono::duration<double>(start - started).count());
+                    fflush(stdout);
+                    lastOutput = start;
+                } else if (![last isEqualToString:out]) {
+                    if (opt.apple) printf("[+%.1fs] ", std::chrono::duration<double>(start - started).count());
+                    puts(out.UTF8String);
+                    fflush(stdout);
+                    last = out;
+                    lastOutput = start;
+                }
                 if (!opt.once)
                     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:opt.interval / 1000.0]];
                 continue;
@@ -332,7 +488,9 @@ int main(int argc, char** argv) {
                 usage();
                 return 0;
             }
-            if (!strcmp(arg, "--point"))
+            if (!strcmp(arg, "--apple"))
+                opt.apple = true;
+            else if (!strcmp(arg, "--point"))
                 opt.point = true;
             else if (!strcmp(arg, "--discover"))
                 opt.discover = true;
@@ -352,11 +510,13 @@ int main(int argc, char** argv) {
             }
         }
         if (opt.interval < 100 || opt.interval > 2000 || (opt.discover && (opt.pid || opt.tree || opt.once)) ||
-            (opt.point && (opt.tree || opt.discover || opt.pid))) {
+            (opt.point && (opt.tree || opt.discover || opt.pid)) ||
+            (opt.apple && (opt.pid || opt.point || opt.discover))) {
             usage();
             return 1;
         }
         if (opt.test) {
+            if (elements(nil).count || elements(@"not a node").count || elements(@[@1, @2]).count != 2) return 4;
             int n;
             if (!isSCIM(@"", @"com.apple.inputmethod.SCIM.ITABC") || !isSCIM(@"com.apple.SCIM-Container", @"") ||
                 isSCIM(@"ime.demo", @"ime.demo.pinyin") || isSCIM(@"com.apple.inputmethod.SCIM2", @"") ||
