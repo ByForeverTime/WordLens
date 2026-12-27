@@ -27,6 +27,7 @@ NSString* ns(const std::wstring& text) {
 class Services final : public IPlatformServices {
     NSStatusItem* item_ = nil;
     WLMenu* target_ = [WLMenu new];
+    NSWindow* settingsWindow_ = nil;
     EventHotKeyRef keys_[2]{};
     EventHandlerRef handler_ = nullptr;
     ::id monitor_ = nil;
@@ -79,26 +80,33 @@ public:
         log.setPath(s.log_path.empty() ? data / "panel.log" : fs::path(s.log_path));
         log.setEnabled(s.enable_log);
     }
-    void editSettings() {
+    void editSettings(const std::function<bool(const UiSettings&)>& apply) {
+        if (!settingsWindow_.visible)
+            settingsWindow_ = macos::settings::create(runtime->settings(), data, apply);
+        [settingsWindow_ makeKeyAndOrderFront:nil];
+    }
+    bool applySettings(UiSettings draft) {
         auto& current = runtime->mutableSettings();
-        auto draft = current;
-        if (!macos::settings::edit(draft, data)) return;
+        // 设置窗口保持打开期间，用户仍可拖动主面板。
+        draft.panel_x = current.panel_x;
+        draft.panel_y = current.panel_y;
         bool changed = formatHotkey(current.toggle_key) != formatHotkey(draft.toggle_key) ||
                        formatHotkey(current.mode_key) != formatHotkey(draft.mode_key);
         if (changed && !bindKeys(draft)) {
             bindKeys(current);
             showNotice(L"热键被占用，未保存更改。请尝试增加 Ctrl、Option 或 Shift。");
-            return;
+            return false;
         }
         if (!saveSettings(data / "settings.json", draft)) {
             if (changed) bindKeys(current);
             showNotice(L"无法写入设置，请检查数据目录权限。");
-            return;
+            return false;
         }
         current = draft;
         configureLog(current);
         runtime->applySettings(data);
         logDiag(L"[app] settings applied");
+        return true;
     }
     void perform(NSInteger action) {
         switch (action) {
@@ -194,6 +202,7 @@ public:
     }
     void quit() override { [NSApp stop:nil]; }
     ~Services() override {
+        [settingsWindow_ close];
         stopMonitor();
         unregisterHotkeys();
         if (handler_) RemoveEventHandler(handler_);
@@ -241,16 +250,19 @@ int main() {
         NSTimer* timer = [NSTimer scheduledTimerWithTimeInterval:settings.tick_interval_ms / 1000.0
                                                         repeats:YES block:refresh];
         runtime.setSettingsCallback([&] {
-            UiSettings before = runtime.settings();
-            services.editSettings();
-            const auto& after = runtime.settings();
-            if (before.uia_poll_ms != after.uia_poll_ms || before.uia_idle_ms != after.uia_idle_ms)
-                macos::configureSampling(after.uia_poll_ms, after.uia_idle_ms);
-            if (before.tick_interval_ms != after.tick_interval_ms) {
-                [timer invalidate];
-                timer = [NSTimer scheduledTimerWithTimeInterval:after.tick_interval_ms / 1000.0
-                                                       repeats:YES block:refresh];
-            }
+            services.editSettings([&](const UiSettings& draft) {
+                UiSettings before = runtime.settings();
+                if (!services.applySettings(draft)) return false;
+                const auto& after = runtime.settings();
+                if (before.uia_poll_ms != after.uia_poll_ms || before.uia_idle_ms != after.uia_idle_ms)
+                    macos::configureSampling(after.uia_poll_ms, after.uia_idle_ms);
+                if (before.tick_interval_ms != after.tick_interval_ms) {
+                    [timer invalidate];
+                    timer = [NSTimer scheduledTimerWithTimeInterval:after.tick_interval_ms / 1000.0
+                                                           repeats:YES block:refresh];
+                }
+                return true;
+            });
         });
         [NSApp run];
         [timer invalidate];
