@@ -104,10 +104,14 @@ public:
         const auto staged = data / ("settings." + std::to_string(NSProcessInfo.processInfo.processIdentifier) + ".tmp");
         UiSettings check;
         check.toggle_key.key = check.mode_key.key = KeyCode::None;
-        if (!saveSettings(staged, draft) || !loadSettings(staged, check) ||
+        if (!saveSettings(staged, draft)) {
+            int code = errno;
+            return code == EACCES || code == EPERM ? @"配置目录拒绝写入，请检查权限。" : @"临时配置写入失败，请检查磁盘空间和目录。";
+        }
+        if (!loadSettings(staged, check) ||
             formatHotkey(check.toggle_key) != formatHotkey(draft.toggle_key) ||
             formatHotkey(check.mode_key) != formatHotkey(draft.mode_key))
-            return @"写入或回读失败，未保存。请检查数据目录权限。";
+            return @"临时配置回读校验失败，未保存。";
         if (!bindKeys(current, draft)) {
             if (!bindKeys(draft, current)) return @"原快捷键恢复失败，请从菜单栏重新设置。";
             return @"快捷键注册失败，未保存。请换键或增加修饰键。";
@@ -116,7 +120,7 @@ public:
         fs::rename(staged, data / "settings.json", ec);
         if (ec) {
             if (!bindKeys(draft, current)) return @"保存和快捷键恢复失败，请从菜单栏重新设置。";
-            return @"无法替换配置文件，未保存。";
+            return [NSString stringWithFormat:@"替换配置失败：%s", ec.message().c_str()];
         }
         current = draft;
         configureLog(current);

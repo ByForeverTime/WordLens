@@ -251,8 +251,21 @@ inline NSWindow* create(UiSettings s, std::filesystem::path data, std::function<
             return;
         }
         UiSettings draft = saved;
-        draft.log_path = std::filesystem::path(logPath.fileSystemRepresentation).wstring();
-        draft.wordbook_path = std::filesystem::path(bookPath.fileSystemRepresentation).wstring();
+        // 留空表示使用默认路径，不将空 NSString 传给文件系统路径转换。
+        auto readPath = [](NSString* path, std::wstring& value) {
+            value.clear();
+            if (!path.length) return true;
+            NSData* bytes = [path dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+            if (!bytes || bytes.length % sizeof(wchar_t)) return false;
+            value.resize(bytes.length / sizeof(wchar_t));
+            [bytes getBytes:value.data() length:bytes.length];
+            return value.find(L'\0') == std::wstring::npos;
+        };
+        if (!readPath(logPath, draft.log_path) || !readPath(bookPath, draft.wordbook_path)) {
+            status.stringValue = @"路径包含无效字符，未保存。";
+            [tabs selectTabViewItemAtIndex:1];
+            return;
+        }
         draft.theme = ThemePreference(theme.indexOfSelectedItem);
         draft.layout = LayoutMode(layout.indexOfSelectedItem);
         constexpr int fonts[] = {14, 15, 17};
