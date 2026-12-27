@@ -141,7 +141,7 @@ src/platform/
 | `IPlatformServices::setClipboard` | 点击行复制释义 | `OpenClipboard` / `CF_UNICODETEXT` | `NSPasteboard` |
 | `IPlatformServices::isSystemDark` | 跟随系统深浅色 | 注册表 `AppsUseLightTheme` | `NSAppearance` |
 | `IPlatformServices::startInputMonitor` | 英文字母流 | `WH_KEYBOARD_LL` + `WINEVENT_OUTOFCONTEXT` | `NSEvent` 全局监听，安全输入时暂停 |
-| `ICandidateProvider` | 候选快照 | `MsPinyinUiaProvider`（COM UIA） | `MacProvider` 路由到搜狗 AX；苹果拼音暂返回空快照 |
+| `ICandidateProvider` | 候选快照 | `MsPinyinUiaProvider`（COM UIA） | `MacProvider` 路由到搜狗 AX 或实验性苹果简体拼音 AX |
 
 ### 6.2 平台无关的配置模型（`UiSettings`）
 
