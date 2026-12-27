@@ -59,8 +59,10 @@ void sample(const std::shared_ptr<Session>& session, dispatch_queue_t queue) {
         session->source = source;
         session->publish({});
     }
-    if (source != ime::Source::Sogou) {
-        session->publish(source == ime::Source::ApplePinyin ? readApplePinyin() : CandidateSnapshot{});
+    bool apple = source == ime::Source::ApplePinyin;
+    if (source == ime::Source::Unknown || (apple && IsSecureEventInputEnabled())) {
+        session->lastGood = {};
+        session->publish({});
         return;
     }
     if (session->busy || Session::Clock::now() < session->next) return;
@@ -69,25 +71,28 @@ void sample(const std::shared_ptr<Session>& session, dispatch_queue_t queue) {
     auto state = session;
     dispatch_async(queue, ^{
         @autoreleasepool {
-            auto result = readSogou();
+            auto result = apple ? readApplePinyin() : readSogou();
             dispatch_async(dispatch_get_main_queue(), ^{
                 state->busy = false;
-                if (generation != state->generation || currentSource() != ime::Source::Sogou ||
+                if (generation != state->generation || currentSource() != source || (apple && IsSecureEventInputEnabled()) ||
                     front != NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier) return;
                 auto now = Session::Clock::now();
                 auto age = std::chrono::duration_cast<std::chrono::milliseconds>(now - state->lastGood).count();
                 bool found = !result.snapshot.candidates.empty();
                 if (found) state->lastGood = now;
-                bool active = found || result.hosts || age < 1000;
+                bool active = found || (!apple && result.hosts) || age < 1000;
                 state->next = now + std::chrono::milliseconds(active ? activeInterval : idleInterval);
                 if (now - state->lastReport > std::chrono::seconds(1)) {
                     state->lastReport = now;
-                    WL_LOG_INFO(L"[sogou] hosts=%zu windows=%zu nodes=%zu candidates=%zu truncated=%d",
+                    if (apple) WL_LOG_INFO(L"[apple] hosts=%zu roots=%zu nodes=%zu texts=%zu candidates=%zu truncated=%d error=%d",
+                        result.hosts, result.windows, result.nodes, result.texts, result.snapshot.candidates.size(),
+                        int(result.truncated), result.error);
+                    else WL_LOG_INFO(L"[sogou] hosts=%zu windows=%zu nodes=%zu candidates=%zu truncated=%d",
                                 result.hosts, result.windows, result.nodes, result.snapshot.candidates.size(),
                                 int(result.truncated));
                 }
                 // AX 树在候选窗重建时可能暂时为空。保留原 revision，避免重复计算空帧。
-                if (!found && result.hosts && age < 750) return;
+                if (!apple && !found && result.hosts && age < 750) return;
                 state->publish(result.snapshot);
             });
         }
@@ -125,7 +130,7 @@ public:
 
 private:
     std::shared_ptr<Session> session_;
-    dispatch_queue_t queue_ = dispatch_queue_create("wordlens.sogou.ax", DISPATCH_QUEUE_SERIAL);
+    dispatch_queue_t queue_ = dispatch_queue_create("wordlens.ime.ax", DISPATCH_QUEUE_SERIAL);
     dispatch_source_t timer_ = nil;
 };
 

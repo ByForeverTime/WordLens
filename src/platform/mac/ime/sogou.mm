@@ -81,8 +81,8 @@ bool intersects(AXUIElementRef window, const std::vector<CGRect>& bounds) {
 
 } // namespace
 
-SogouRead readSogou() {
-    SogouRead result;
+CandidateRead readSogou() {
+    CandidateRead result;
     auto& best = result.snapshot;
     best.ime_id = L"sogou";
     if (!AXIsProcessTrusted()) return result;

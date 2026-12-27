@@ -259,8 +259,9 @@ int main() {
                     std::wstring hint;
                     if (!app.dictReady()) hint = L"正在加载离线词典…";
                     else if (!AXIsProcessTrusted()) hint = L"请从菜单栏「词镜」授权辅助功能";
-                    else if (ime && macos::currentSource() == macos::ime::Source::ApplePinyin) hint = L"苹果拼音暂未支持，请切换到搜狗输入法";
-                    else if (ime && macos::currentSource() != macos::ime::Source::Sogou) hint = L"请切换到搜狗输入法";
+                    else if (ime && macos::currentSource() == macos::ime::Source::ApplePinyin)
+                        hint = IsSecureEventInputEnabled() ? L"安全输入 · 暂停读取" : L"苹果拼音（实验）· 等待候选词";
+                    else if (ime && macos::currentSource() != macos::ime::Source::Sogou) hint = L"请切换到搜狗或苹果简体拼音";
                     else if ((ime && !haveZh) || (!ime && !haveEn)) hint = L"未找到离线词典，请检查应用资源";
                     else if (ime) hint = L"搜狗输入法 · 等待候选词";
                     macos::setOverlayHint(*overlay, hint);
