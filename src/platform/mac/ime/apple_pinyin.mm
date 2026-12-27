@@ -1,4 +1,5 @@
 #include "provider.hpp"
+#include "log/log.hpp"
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -10,12 +11,50 @@ namespace wordlens::platform::mac {
 namespace {
 using Clock = std::chrono::steady_clock;
 
-id attribute(AXUIElementRef node, CFStringRef key, CandidateRead& result) {
+id attribute(AXUIElementRef node, CFStringRef key, CandidateRead& result, AXError* status = nullptr) {
     CFTypeRef value = nullptr;
     AXError error = AXUIElementCopyAttributeValue(node, key, &value);
+    if (status) *status = error;
     if (error != kAXErrorSuccess && error != kAXErrorAttributeUnsupported && error != kAXErrorNoValue)
         result.error = error;
     return CFBridgingRelease(value);
+}
+
+NSString* describe(AXError status, NSArray* values) {
+    NSString* kind = @"error";
+    switch (status) {
+        case kAXErrorSuccess: kind = values.count ? @"ok" : @"empty"; break;
+        case kAXErrorAttributeUnsupported: kind = @"unsupported"; break;
+        case kAXErrorNoValue: kind = @"noValue"; break;
+        case kAXErrorCannotComplete: kind = @"cannotComplete"; break;
+        case kAXErrorAPIDisabled: kind = @"disabled"; break;
+        default: break;
+    }
+    return [NSString stringWithFormat:@"%d/%@/%lu", int(status), kind, (unsigned long)values.count];
+}
+
+// 只记录服务标识与属性名，不输出属性值。诊断查询放到正常候选扫描之后。
+void reportHost(pid_t pid, NSArray* visible, NSString* roots) {
+    NSRunningApplication* service = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    NSUInteger count = 0;
+    for (NSDictionary* window in visible)
+        if ([window[(id)kCGWindowOwnerPID] intValue] == pid) ++count;
+    AXUIElementRef app = AXUIElementCreateApplication(pid);
+    AXUIElementSetMessagingTimeout(app, 0.08f);
+    CFArrayRef raw = nullptr;
+    AXError status = AXUIElementCopyAttributeNames(app, &raw);
+    NSArray* names = CFBridgingRelease(raw);
+    CFRelease(app);
+    NSString* line = [NSString stringWithFormat:
+        @"[apple.host] pid=%d name=%@ bundle=%@ visible=%ld %@ AXNames=%@ attrs=[%@]",
+        pid, service.localizedName ?: @"-", service.bundleIdentifier ?: @"-", visible ? (long)count : -1L,
+        roots ?: @"scan=skipped", describe(status, names),
+        [[names sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@","] ?: @""];
+    NSData* bytes = [line dataUsingEncoding:NSUTF32LittleEndianStringEncoding];
+    if (!bytes.length) return;
+    std::wstring message(bytes.length / sizeof(wchar_t), 0);
+    [bytes getBytes:message.data() length:bytes.length];
+    base::Logger::instance().log(base::LogLevel::Info, message);
 }
 
 struct Scan {
@@ -73,7 +112,16 @@ struct Scan {
 CandidateRead readApplePinyin() {
     CandidateRead result;
     result.snapshot.ime_id = L"apple-pinyin";
-    if (!AXIsProcessTrusted() || IsSecureEventInputEnabled()) return result;
+    // 读取器在串行队列上执行；关闭诊断日志时不做额外的 AX 或窗口查询。
+    static thread_local Clock::time_point nextReport{};
+    const bool report = base::Logger::instance().enabled() && Clock::now() >= nextReport;
+    if (report) nextReport = Clock::now() + std::chrono::seconds(1);
+    if (IsSecureEventInputEnabled()) return result;
+    if (!AXIsProcessTrusted()) {
+        if (report) WL_LOG_INFO(L"[apple.host] trusted=0 scan=skipped");
+        return result;
+    }
+    NSMutableDictionary<NSNumber*, NSString*>* details = report ? [NSMutableDictionary dictionary] : nil;
     // 直接定位输入服务，不以 CGWindowList 可见为前提，不查询前台编辑器。
     std::set<pid_t> hosts;
     for (NSString* bundle in @[@"com.apple.inputmethod.SCIM", @"com.apple.SCIM-Container",
@@ -87,8 +135,14 @@ CandidateRead readApplePinyin() {
         if (scan.done()) break;
         AXUIElementRef app = AXUIElementCreateApplication(pid);
         AXUIElementSetMessagingTimeout(app, 0.08f);
-        NSArray* roots = attribute(app, kAXWindowsAttribute, result);
-        if (!roots.count) roots = attribute(app, kAXChildrenAttribute, result);
+        AXError windowStatus{}, childStatus{};
+        NSArray* windows = attribute(app, kAXWindowsAttribute, result, &windowStatus);
+        NSArray* children = windows.count ? nil : attribute(app, kAXChildrenAttribute, result, &childStatus);
+        NSArray* roots = windows.count ? windows : children;
+        if (report) {
+            details[@(pid)] = [NSString stringWithFormat:@"AXWindows=%@ AXChildren=%@",
+                describe(windowStatus, windows), windows.count ? @"notNeeded" : describe(childStatus, children)];
+        }
         for (id root in roots) {
             if (scan.done()) break;
             ++result.windows;
@@ -96,6 +150,11 @@ CandidateRead readApplePinyin() {
             scan.visit((__bridge AXUIElementRef)root, 0, items);
         }
         CFRelease(app);
+    }
+    if (report && !hosts.empty() && !IsSecureEventInputEnabled()) {
+        NSArray* visible = CFBridgingRelease(CGWindowListCopyWindowInfo(
+            kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+        for (pid_t pid : hosts) reportHost(pid, visible, details[@(pid)]);
     }
     return result;
 }
