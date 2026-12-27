@@ -71,6 +71,16 @@ void test_settings_and_wordbook_template() {
     CHECK(loaded.click_to_copy);
     CHECK(!loaded.auto_start);
 
+    for (int i = 0; i < 12; ++i) {
+        UiSettings input, actual;
+        input.toggle_key = {KeyCode(int(KeyCode::F1) + i)};
+        input.mode_key = {input.toggle_key.key, true, true, false};
+        CHECK(saveSettings(ini, input));
+        CHECK(loadSettings(ini, actual));
+        CHECK(formatHotkey(actual.toggle_key) == L"F" + std::to_wstring(i + 1));
+        CHECK(formatHotkey(actual.mode_key) == L"Ctrl+Alt+F" + std::to_wstring(i + 1));
+    }
+
     // 3. 自定义配置（含修饰键与中文路径）保存后回读一致
     UiSettings custom;
     custom.enable_log = true;
