@@ -231,9 +231,12 @@ int run(Options opt) {
                                  sourceID, bundle];
             if (src) CFRelease(src);
             if (opt.point) {
-                if (!scim || IsSecureEventInputEnabled()) {
-                    [out appendString:@"[等待] 请切换到苹果简体拼音并离开安全输入框\n"];
+                if (!scim) {
+                    [out appendString:@"[等待] 当前不是苹果简体拼音\n"];
+                } else if (IsSecureEventInputEnabled()) {
+                    [out appendString:@"[暂停] secureInput=1，系统安全输入开启，本轮未查询窗口或 AX\n"];
                 } else {
+                    [out appendString:@"[采样] secureInput=0\n"];
                     NSArray* list = CFBridgingRelease(CGWindowListCopyWindowInfo(
                         kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
                     if (!list) return 3;
