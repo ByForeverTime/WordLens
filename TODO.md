@@ -42,9 +42,11 @@
 - [x] 模式一内置适配器：`MsPinyinProvider`，后台 STA 线程手写 COM UIA 限深读取微软拼音候选；F11 开启时立即补读一次（`AppRuntime::tick()` 80 ms 调度链）。
 - [x] 词典数据落地：`dict/cedict.txt`（CC-CEDICT，CC BY-SA 4.0，见 `dict/NOTICE.md`）+ `dict/ecdict.csv`（ECDICT，MIT，见 `dict/ECDICT-NOTICE.md`），已接入 `LocalDictionary`；修复 CC-CEDICT 繁简字段解析（取简体列），翻译链路自检通过（`视频→video`、`适配→adaptation`、`ship→[ʃip] n. 船, 舰...`、`spin→spin/spindle/spine...`）。
 - [x] 打包：Release `/MT` 静态 CRT 免装运行库，`tools/package_release.ps1` 一键产出 `dist/WordLens-Windows-x64.zip`（仅含 `WordLens.exe`、`dict/`、授权与使用说明，不含 `ime_probe.exe`）。
-- [ ] 开源到 GitHub：创建远端仓库、push main、打 `v1.0.0` tag 触发 `.github/workflows/release.yml` 自动发布（当前仅本地仓库，未配置远端）。
+- [ ] 合入主干前确认 Windows x64 和 macOS arm64 两端构建通过，下载 Actions 产物验收。合并后从 main 推送新版本标签并检查同一 Release 下的两个 ZIP。
+- [ ] macOS 分发：接入 Developer ID 签名和 Apple 公证；现阶段仅提供临时签名测试包。
 
 ### P2（稳健性）
+- [ ] **macOS 原生拼音局部 OCR（暂缓）**：macOS 26.6.2 上已能在 TextEdit 定位插入点，但 SCIM 与 CursorUIViewService 未返回可用候选。后续仅用 `mac_ime_probe` 先验证 ScreenCaptureKit 能否捕获候选浮层，再评估 Vision 离线识别的顺序、翻页、延迟与功耗。默认关闭、用户明确授权、只取光标附近小区域；安全输入或无法定位时停用，不保存或上传图像，不影响搜狗 AX 路径。
 - [ ] **OCR 兜底（TODO，暂不实现）**：仅在 UIA 等接口拿不到输入法候选内容时才启用的兜底方案（候选窗矩形截图 + `Windows.Media.Ocr` zh-Hans-CN）；实现为 `GenericOcrProvider`，默认关闭/自动降级开关可配置；需系统语言包。
 - [ ] UIA COM 事件订阅（`AddStructureChangedEventHandler`）进阶低延迟触发。
 - [ ] UIPI 检测与"以管理员身份重启主程序"提示（仍零注入）。
