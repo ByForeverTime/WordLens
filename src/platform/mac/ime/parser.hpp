@@ -15,5 +15,6 @@ struct TextNode {
 };
 
 CandidateSnapshot parseSogou(const std::vector<TextNode>& nodes);
+CandidateSnapshot parseApplePinyin(const std::vector<TextNode>& nodes, bool candidateList);
 
 } // namespace wordlens::platform::mac::ime

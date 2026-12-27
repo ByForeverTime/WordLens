@@ -108,4 +108,60 @@ CandidateSnapshot parseSogou(const std::vector<TextNode>& nodes) {
     return result;
 }
 
+// 系统服务也承载其他 UI；无序号时只接受有候选语义的列表。
+CandidateSnapshot parseApplePinyin(const std::vector<TextNode>& nodes, bool candidateList) {
+    CandidateSnapshot empty;
+    empty.ime_id = L"apple-pinyin";
+    auto result = empty;
+    int expected = 1;
+    bool pending = false, selected = false;
+    auto append = [&](std::wstring_view word, bool active) {
+        word = trim(word);
+        if (word.empty() || word.size() > 64 || result.candidates.size() >= 16 ||
+            !std::any_of(word.begin(), word.end(), [](wchar_t ch) {
+                return (ch >= 0x3400 && ch <= 0x9fff) || (ch >= 0x20000 && ch <= 0x323af);
+            })) return false;
+        if (active) result.selected_index = static_cast<int>(result.candidates.size());
+        result.candidates.emplace_back(word);
+        return true;
+    };
+    constexpr std::wstring_view separators = L".．、:：)）";
+    for (const auto& node : nodes) {
+        auto text = trim(node.text);
+        if (text.empty()) continue;
+        if (pending) {
+            if (!append(text, selected || node.selected)) return empty;
+            pending = false;
+            continue;
+        }
+        if (!ordinal(text.front())) {
+            if (candidateList && expected == 1 && !composition(text)) {
+                if (!append(text, node.selected)) return empty;
+            }
+            continue;
+        }
+        if (expected == 1 && !result.candidates.empty()) result = empty;
+        while (!text.empty()) {
+            if (ordinal(text.front()) != expected) return empty;
+            ++expected;
+            text = trim(text.substr(1));
+            if (!text.empty() && separators.find(text.front()) != text.npos) text = trim(text.substr(1));
+            if (text.empty()) {
+                pending = true;
+                selected = node.selected;
+                break;
+            }
+            size_t end = 1;
+            for (; end < text.size(); ++end) {
+                if (ordinal(text[end]) && (spaces.find(text[end - 1]) != spaces.npos ||
+                    (end + 1 < text.size() && separators.find(text[end + 1]) != separators.npos))) break;
+            }
+            if (!append(text.substr(0, end), node.selected)) return empty;
+            text.remove_prefix(end);
+        }
+    }
+    if (pending || result.candidates.size() < 2) return empty;
+    return result;
+}
+
 } // namespace wordlens::platform::mac::ime
