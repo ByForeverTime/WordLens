@@ -253,6 +253,8 @@ struct AppleScan {
         }
     }
 
+    NSMutableArray* serviceFocus = [NSMutableArray array];
+
     void routes(NSNumber* host) {
         id owner = CFBridgingRelease(AXUIElementCreateApplication(host.intValue));
         auto app = (__bridge AXUIElementRef)owner;
@@ -269,29 +271,32 @@ struct AppleScan {
                 pid_t pid = 0;
                 AXUIElementGetPid((__bridge AXUIElementRef)item, &pid);
                 [out appendFormat:@" pid=%d", pid];
+                if ([name isEqualToString:@"AXFocusedUIElement"]) [serviceFocus addObject:item];
             }
             [out appendString:@"\n"];
             for (id item in entries) { if (stop()) break; inspect(item); }
         }
     }
 
-    void caret() {
-        id system = CFBridgingRelease(AXUIElementCreateSystemWide());
-        auto ax = (__bridge AXUIElementRef)system;
-        AXUIElementSetMessagingTimeout(ax, 0.06f);
-        AXError status{};
-        id focus = attr(ax, kAXFocusedUIElementAttribute, &status);
-        if (!focus) { [out appendFormat:@"[caret] focus=%d\n", int(status)]; return; }
+    bool locate(id focus, pid_t front, NSString* source, CGRect& r) {
+        if (!focus || stop() || CFGetTypeID((__bridge CFTypeRef)focus) != AXUIElementGetTypeID()) return false;
         auto field = (__bridge AXUIElementRef)focus;
+        pid_t pid = 0;
+        if (AXUIElementGetPid(field, &pid) || pid != front) {
+            [out appendFormat:@"[focus] %@ skipped pid=%d front=%d\n", source, pid, front];
+            return false;
+        }
+        AXError status{};
         AXUIElementSetMessagingTimeout(field, 0.06f);
         if ([attr(field, kAXSubroleAttribute) isEqual:@"AXSecureTextField"] || stop()) {
-            [out appendString:@"[caret] skipped\n"]; return;
+            [out appendString:@"[caret] skipped\n"]; return false;
         }
+        [out appendFormat:@"[focus] %@ role=%@ ", source, clean(attr(field, kAXRoleAttribute))];
         id selection = attr(field, kAXSelectedTextRangeAttribute, &status);
         CFRange range{};
         if (!selection || CFGetTypeID((__bridge CFTypeRef)selection) != AXValueGetTypeID() ||
             !AXValueGetValue((__bridge AXValueRef)selection, kAXValueTypeCFRange, &range) || range.location < 0) {
-            [out appendFormat:@"[caret] noRange=%d\n", int(status)]; return;
+            [out appendFormat:@"noRange=%d\n", int(status)]; return false;
         }
         // 组合中系统可能选中整段拼音，只定位末端，不读取内容。
         range.location += range.length;
@@ -301,13 +306,43 @@ struct AppleScan {
         status = AXUIElementCopyParameterizedAttributeValue(field, kAXBoundsForRangeParameterizedAttribute, insertion, &raw);
         CFRelease(insertion);
         id bounds = CFBridgingRelease(raw);
-        CGRect r{};
         if (!bounds || CFGetTypeID((__bridge CFTypeRef)bounds) != AXValueGetTypeID() ||
             !AXValueGetValue((__bridge AXValueRef)bounds, kAXValueTypeCGRect, &r) || r.size.height <= 0) {
-            [out appendFormat:@"[caret] noBounds=%d\n", int(status)]; return;
+            [out appendFormat:@"noBounds=%d\n", int(status)]; return false;
         }
-        pid_t editor = 0;
-        AXUIElementGetPid(field, &editor);
+        [out appendString:@"bounds=ok\n"];
+        return true;
+    }
+
+    void caret() {
+        NSRunningApplication* front = NSWorkspace.sharedWorkspace.frontmostApplication;
+        pid_t editor = front.processIdentifier;
+        [out appendFormat:@"[front] pid=%d bundle=%@\n", editor, front.bundleIdentifier ?: @"-"];
+        if (editor <= 0) return;
+        id system = CFBridgingRelease(AXUIElementCreateSystemWide());
+        auto ax = (__bridge AXUIElementRef)system;
+        AXUIElementSetMessagingTimeout(ax, 0.06f);
+        AXError status{};
+        CGRect r{};
+        id focus = attr(ax, kAXFocusedUIElementAttribute, &status);
+        if (!focus) [out appendFormat:@"[focus] system status=%d\n", int(status)];
+        bool found = locate(focus, editor, @"system", r);
+        if (!found && !stop()) {
+            id owner = CFBridgingRelease(AXUIElementCreateApplication(editor));
+            auto app = (__bridge AXUIElementRef)owner;
+            AXUIElementSetMessagingTimeout(app, 0.06f);
+            id direct = attr(app, kAXFocusedUIElementAttribute, &status);
+            if (!direct) [out appendFormat:@"[focus] front status=%d\n", int(status)];
+            found = locate(direct, editor, @"front", r);
+        }
+        for (id ref in serviceFocus) {
+            if (found || stop()) break;
+            found = locate(ref, editor, @"service", r);
+        }
+        if (!found || NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != editor) {
+            [out appendString:@"[caret] not sampled\n"];
+            return;
+        }
         [out appendFormat:@"[caret] editor=%d", editor];
         for (int dy : {16, -16, 40, -40}) {
             if (stop()) break;
