@@ -24,7 +24,7 @@ WordLens 是 Windows 和 macOS 上的离线输入辅助工具。输入拼音时�
 - Windows x64：解压 `WordLens-Windows-x64.zip`，保留同级 `dict/` 目录并运行 `WordLens.exe`。
 - Apple Silicon：解压 `WordLens-macOS-arm64.zip`，将 `WordLens.app` 放入「应用程序」。测试包仅临时签名，未经 Apple 公证，macOS 可能阻止启动。可改用下面的源码构建方式。当前不提供 Intel 预编译包。
 
-### macOS 开发版
+### macOS 源码构建
 
 安装 Xcode 命令行工具和 CMake 后执行。首次构建会自动下载缺失的词典，已有词典可用 `--offline` 禁用下载。
 
@@ -36,7 +36,7 @@ open build-mac/WordLens.app
 
 点击菜单栏的词镜图标，选择「辅助功能授权…」，授权 **WordLens 本身**。在备忘录里切到搜狗拼音，输入 `shipin`，先不要上屏，对照候选栏看翻译。若一直等待或翻译闪烁，见[使用与发布指南](documents/使用与发布指南.md)。Mac ZIP 仅作本地测试，未经 Apple 公证。
 
-### Windows
+### Windows 源码构建
 
 需要 Visual Studio 2022/2026（含「使用 C++ 的桌面开发」与 Windows SDK 10）和 CMake。开发运行前将 `cedict.txt` 与 `ecdict.csv` 放入 `dict/`，打包脚本可下载缺失词典。
 
@@ -54,6 +54,12 @@ open build-mac/WordLens.app
   - **模式二**：输入 `spin` → `spin → 旋转`、`spine → 脊柱`、`spindle → 纺锤`（不依赖输入法）
 - **翻译优先级**：`用户单词本 ★（默认空，命中即短路）→ CC-CEDICT / ECDICT → 本地增强 → 外部 HTTP / 大模型（默认关闭，IDictionaryBackend 可扩展）`
 - 顶栏 `×` 仅隐藏面板，不停用。恢复显示或彻底退出请使用 Windows 托盘菜单或 Mac 菜单栏图标。
+
+## 构建与发布
+
+[GitHub Actions 工作流](.github/workflows/release.yml) 并行构建并测试 Windows x64 和 macOS arm64。向 `main` 提交 PR 或手动运行工作流时，可在 Actions 的 **Artifacts** 中下载 `package-windows` 和 `package-macos` 验收，**不会创建 Release**。
+
+合并到 `main` 后，从主干推送新的 `v*` 版本标签才会触发发布。工作流会重新构建并校验两份 ZIP，再将它们上传到同一个 GitHub Release。无需把 `dist/` 或词典数据提交到仓库。详细步骤见[双平台发布指南](documents/使用与发布指南.md#6-双平台-github-release)。
 
 ## 扩展
 
