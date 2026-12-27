@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 #include "platform.hpp"
 #include "wordbook.hpp"
+#include <functional>
 
 @interface WLSettingsAction : NSObject
 @property(copy) void (^invoke)(void);
@@ -11,10 +12,17 @@
 - (void)run:(id)sender { self.invoke(); }
 @end
 
+// AppKit 不持有按钮的 target，窗口负责维护操作对象的生命周期。
+@interface WLSettingsWindow : NSWindow
+@property(strong) NSMutableArray<WLSettingsAction*>* actions;
+@end
+@implementation WLSettingsWindow
+@end
+
 namespace wordlens::platform::mac {
 namespace settings {
 
-// 与 Windows 端共用 UiSettings；对话框编辑副本，取消时不影响运行状态。
+// 与 Windows 端共用 UiSettings，原生关闭按钮仅丢弃尚未保存的编辑。
 inline NSView* page(NSTabView* tabs, NSString* name) {
     NSTabViewItem* item = [[NSTabViewItem alloc] initWithIdentifier:name];
     item.label = name;
@@ -73,6 +81,12 @@ struct HotkeyRow {
         option = check(page, @"Option", 362, y - 28, 82, binding.alt);
         shift = check(page, @"Shift", 452, y - 28, 72, binding.shift);
     }
+    void set(const HotkeyBinding& binding) const {
+        [key selectItemAtIndex:int(binding.key) - int(KeyCode::F1)];
+        ctrl.state = binding.ctrl;
+        option.state = binding.alt;
+        shift.state = binding.shift;
+    }
     HotkeyBinding value() const {
         return {KeyCode(int(KeyCode::F1) + key.indexOfSelectedItem), ctrl.state == NSControlStateValueOn,
                 option.state == NSControlStateValueOn, shift.state == NSControlStateValueOn};
@@ -89,13 +103,13 @@ inline NSTextField* pathField(NSView* view, int y, NSString* title, const std::w
     return field;
 }
 
-inline bool edit(UiSettings& s, const std::filesystem::path& data) {
-    NSAlert* dialog = [NSAlert new];
-    dialog.messageText = @"词镜 · 设置";
-    [dialog addButtonWithTitle:@"保存"];
-    [dialog addButtonWithTitle:@"取消"];
-    [dialog addButtonWithTitle:@"恢复默认"];
-    NSTabView* tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(0, 0, 602, 442)];
+inline NSWindow* create(UiSettings s, std::filesystem::path data, std::function<bool(const UiSettings&)> apply) {
+    WLSettingsWindow* dialog = [[WLSettingsWindow alloc] initWithContentRect:NSMakeRect(0, 0, 630, 510)
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+    dialog.title = @"词镜 · 设置";
+    dialog.releasedWhenClosed = NO;
+    [dialog center];
+    NSTabView* tabs = [[NSTabView alloc] initWithFrame:NSMakeRect(14, 54, 602, 442)];
     NSView* general = page(tabs, @"常规与快捷键");
     label(general, @"外观", 18, 365, 180, true);
     label(general, @"主题", 18, 329, 88);
@@ -133,26 +147,27 @@ inline bool edit(UiSettings& s, const std::filesystem::path& data) {
     auto book = pathField(logs, 133, @"单词本路径", s.wordbook_path, @"留空使用默认 user_wordbook.tsv");
     label(logs, @"方向 zh2en / en2zh，使用 Tab 分隔；保存设置时重新加载。", 18, 96, 540);
     label(logs, @"文件不存在时可创建空模板。路径留空时使用应用数据目录。", 18, 65, 540);
-    __attribute__((objc_precise_lifetime)) NSMutableArray* actions = [NSMutableArray array];
-    auto button = [&](NSString* title, int x, int y, int width, void (^block)()) {
+    dialog.actions = [NSMutableArray array];
+    auto button = [&](NSView* parent, NSString* title, int x, int y, int width, void (^block)()) {
         WLSettingsAction* target = [WLSettingsAction new];
         target.invoke = block;
-        [actions addObject:target];
+        [dialog.actions addObject:target];
         NSButton* button = [NSButton buttonWithTitle:title target:target action:@selector(run:)];
         button.frame = NSMakeRect(x, y, width, 30);
-        [logs addSubview:button];
+        [parent addSubview:button];
+        return button;
     };
-    button(@"浏览…", 472, 249, 88, ^{
+    button(logs, @"浏览…", 472, 249, 88, ^{
         NSSavePanel* picker = [NSSavePanel savePanel];
         picker.nameFieldStringValue = @"panel.log";
         picker.prompt = @"选择";
         if ([picker runModal] == NSModalResponseOK) log.stringValue = picker.URL.path;
     });
-    button(@"浏览…", 472, 130, 88, ^{
+    button(logs, @"浏览…", 472, 130, 88, ^{
         NSOpenPanel* picker = [NSOpenPanel openPanel];
         if ([picker runModal] == NSModalResponseOK) book.stringValue = picker.URL.path;
     });
-    button(@"打开 / 创建单词本", 14, 21, 180, ^{
+    button(logs, @"打开 / 创建单词本", 14, 21, 180, ^{
         auto path = book.stringValue.length ? std::filesystem::path(book.stringValue.stringByExpandingTildeInPath.fileSystemRepresentation)
                                             : data / "user_wordbook.tsv";
         if (!path.is_absolute() || !UserWordbook::ensureFile(path) ||
@@ -178,62 +193,94 @@ inline bool edit(UiSettings& s, const std::filesystem::path& data) {
     label(advanced, @"说明", 18, 82, 310, true);
     label(advanced, @"更短的读取间隔会增加系统开销。空闲间隔不得短于活跃间隔。", 18, 48, 538);
     label(advanced, @"启动模式在下次启动时生效。当前模式请使用热键或菜单栏切换。", 18, 20, 538);
-    dialog.accessoryView = tabs;
-    for (;;) {
-        auto result = [dialog runModal];
-        if (result == NSAlertThirdButtonReturn) {
-            UiSettings defaults;
-            defaults.panel_x = s.panel_x;
-            defaults.panel_y = s.panel_y;
-            s = defaults;
-            return true;
-        }
-        if (result != NSAlertFirstButtonReturn) return false;
+    [dialog.contentView addSubview:tabs];
+    NSTextField* status = [NSTextField labelWithString:@""];
+    status.frame = NSMakeRect(130, 17, 387, 22);
+    status.textColor = NSColor.secondaryLabelColor;
+    [dialog.contentView addSubview:status];
+    __block UiSettings saved = s;
+    button(dialog.contentView, @"恢复默认", 14, 14, 110, ^{
+        UiSettings defaults;
+        status.stringValue = @"";
+        if (!apply(defaults)) return;
+        saved = defaults;
+        [tabs.window makeFirstResponder:nil];
+        [theme selectItemAtIndex:int(defaults.theme)];
+        [layout selectItemAtIndex:int(defaults.layout)];
+        [font selectItemAtIndex:1];
+        [ratio selectItemAtIndex:1];
+        numbers.state = defaults.show_numbers;
+        transparent.state = defaults.transparent;
+        copy.state = defaults.click_to_copy;
+        toggle.set(defaults.toggle_key);
+        mode.set(defaults.mode_key);
+        [initial selectItemAtIndex:defaults.initial_mode == Mode::Prefix ? 1 : 0];
+        width.intValue = defaults.panel_width;
+        rows.intValue = defaults.max_rows;
+        enabled.state = defaults.enable_log;
+        [level selectItemAtIndex:defaults.log_level];
+        maxKB.intValue = defaults.log_max_kb;
+        log.stringValue = book.stringValue = @"";
+        tick.intValue = defaults.tick_interval_ms;
+        active.intValue = defaults.uia_poll_ms;
+        idle.intValue = defaults.uia_idle_ms;
+        hold.intValue = defaults.empty_hold_ticks;
+        limit.intValue = defaults.gloss_limit;
+        status.stringValue = @"已恢复默认并保存";
+    });
+    NSButton* save = button(dialog.contentView, @"保存", 522, 14, 94, ^{
+        status.stringValue = @"";
+        [tabs.window makeFirstResponder:nil];
         if (!valid(width, 320, 700) || !valid(rows, 3, 10) || formatHotkey(toggle.value()) == formatHotkey(mode.value())) {
-            dialog.informativeText = @"请检查面板数值范围，并为两个操作选择不同的快捷键。";
+            status.stringValue = @"请检查面板数值范围，并为两个操作选择不同的快捷键。";
             [tabs selectTabViewItemAtIndex:0];
-            continue;
+            return;
         }
         NSString* bookPath = book.stringValue.stringByExpandingTildeInPath;
         NSString* logPath = log.stringValue.stringByExpandingTildeInPath;
         if (!valid(maxKB, 32, 4096) || (bookPath.length && !bookPath.isAbsolutePath) ||
             (logPath.length && !logPath.isAbsolutePath) || (bookPath.length && [bookPath isEqualToString:logPath])) {
-            dialog.informativeText = @"请检查日志大小，文件路径须留空或使用不同的绝对路径。";
+            status.stringValue = @"请检查日志大小，文件路径须留空或使用不同的绝对路径。";
             [tabs selectTabViewItemAtIndex:1];
-            continue;
+            return;
         }
         if (!valid(tick, 30, 500) || !valid(active, 50, 1000) || !valid(idle, 100, 2000) ||
             !valid(hold, 1, 10) || !valid(limit, 1, 6) || active.intValue > idle.intValue) {
-            dialog.informativeText = @"请检查高级数值范围，空闲间隔不得短于活跃间隔。";
+            status.stringValue = @"请检查高级数值范围，空闲间隔不得短于活跃间隔。";
             [tabs selectTabViewItemAtIndex:2];
-            continue;
+            return;
         }
-        s.log_path = std::filesystem::path(logPath.fileSystemRepresentation).wstring();
-        s.wordbook_path = std::filesystem::path(bookPath.fileSystemRepresentation).wstring();
-        break;
-    }
-    s.theme = ThemePreference(theme.indexOfSelectedItem);
-    s.layout = LayoutMode(layout.indexOfSelectedItem);
-    constexpr int fonts[] = {14, 15, 17};
-    s.zh_font_pt = fonts[font.indexOfSelectedItem];
-    s.en_ratio = ratio.titleOfSelectedItem.intValue / 100.0;
-    s.show_numbers = numbers.state == NSControlStateValueOn;
-    s.click_to_copy = copy.state == NSControlStateValueOn;
-    s.transparent = transparent.state == NSControlStateValueOn;
-    s.toggle_key = toggle.value();
-    s.mode_key = mode.value();
-    s.initial_mode = initial.indexOfSelectedItem ? Mode::Prefix : Mode::Ime;
-    s.panel_width = width.intValue;
-    s.max_rows = rows.intValue;
-    s.enable_log = enabled.state == NSControlStateValueOn;
-    s.log_level = int(level.indexOfSelectedItem);
-    s.log_max_kb = maxKB.intValue;
-    s.tick_interval_ms = tick.intValue;
-    s.uia_poll_ms = active.intValue;
-    s.uia_idle_ms = idle.intValue;
-    s.empty_hold_ticks = hold.intValue;
-    s.gloss_limit = limit.intValue;
-    return true;
+        UiSettings draft = saved;
+        draft.log_path = std::filesystem::path(logPath.fileSystemRepresentation).wstring();
+        draft.wordbook_path = std::filesystem::path(bookPath.fileSystemRepresentation).wstring();
+        draft.theme = ThemePreference(theme.indexOfSelectedItem);
+        draft.layout = LayoutMode(layout.indexOfSelectedItem);
+        constexpr int fonts[] = {14, 15, 17};
+        draft.zh_font_pt = fonts[font.indexOfSelectedItem];
+        draft.en_ratio = ratio.titleOfSelectedItem.intValue / 100.0;
+        draft.show_numbers = numbers.state == NSControlStateValueOn;
+        draft.click_to_copy = copy.state == NSControlStateValueOn;
+        draft.transparent = transparent.state == NSControlStateValueOn;
+        draft.toggle_key = toggle.value();
+        draft.mode_key = mode.value();
+        draft.initial_mode = initial.indexOfSelectedItem ? Mode::Prefix : Mode::Ime;
+        draft.panel_width = width.intValue;
+        draft.max_rows = rows.intValue;
+        draft.enable_log = enabled.state == NSControlStateValueOn;
+        draft.log_level = int(level.indexOfSelectedItem);
+        draft.log_max_kb = maxKB.intValue;
+        draft.tick_interval_ms = tick.intValue;
+        draft.uia_poll_ms = active.intValue;
+        draft.uia_idle_ms = idle.intValue;
+        draft.empty_hold_ticks = hold.intValue;
+        draft.gloss_limit = limit.intValue;
+        if (apply(draft)) {
+            saved = draft;
+            status.stringValue = @"已保存";
+        }
+    });
+    save.keyEquivalent = @"\r";
+    return dialog;
 }
 
 } // namespace settings
