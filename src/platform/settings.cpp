@@ -101,9 +101,10 @@ HotkeyBinding parseBinding(const std::string& s) {
     b.alt = has("alt");
     b.shift = has("shift");
     k = trim(k);
-    if (k == "f11") b.key = KeyCode::F11;
+    if (k == "f10") b.key = KeyCode::F10;
+    else if (k == "f11") b.key = KeyCode::F11;
     else if (k == "f12") b.key = KeyCode::F12;
-    else if (k.size() == 2 && k[0] == 'f' && std::isdigit(static_cast<unsigned char>(k[1]))) {
+    else if (k.size() == 2 && k[0] == 'f' && k[1] >= '1' && k[1] <= '9') {
         b.key = static_cast<KeyCode>(0x70 + (k[1] - '0') - 1);
     }
     return b;
@@ -253,6 +254,7 @@ bool saveSettings(const std::filesystem::path& path, const UiSettings& s) {
     out << "empty_hold_ticks=" << s.empty_hold_ticks << "\n";
     out << "panel_x=" << s.panel_x << "\n";
     out << "panel_y=" << s.panel_y << "\n";
+    out.close();
     return static_cast<bool>(out);
 }
 
