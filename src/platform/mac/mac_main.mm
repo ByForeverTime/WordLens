@@ -67,11 +67,22 @@ public:
             key = nullptr;
         }
     }
-    bool bindKeys(const UiSettings& s) {
-        unregisterHotkeys();
-        bool first = registerHotkey(s.toggle_key, 0);
-        bool second = registerHotkey(s.mode_key, 1);
-        return first && second;
+    bool bindKeys(const UiSettings& from, const UiSettings& to) {
+        HotkeyBinding before[] = {from.toggle_key, from.mode_key};
+        HotkeyBinding after[] = {to.toggle_key, to.mode_key};
+        bool changed[2]{};
+        // 先释放变化的槽位，允许互换，同时保留未修改的绑定。
+        for (int i = 0; i < 2; ++i) {
+            changed[i] = formatHotkey(before[i]) != formatHotkey(after[i]);
+            if (changed[i] && keys_[i]) {
+                UnregisterEventHotKey(keys_[i]);
+                keys_[i] = nullptr;
+            }
+        }
+        bool ok = true;
+        for (int i = 0; i < 2; ++i)
+            if (changed[i] && !registerHotkey(after[i], i)) ok = false;
+        return ok;
     }
     void configureLog(const UiSettings& s) {
         auto& log = base::Logger::instance();
@@ -80,33 +91,38 @@ public:
         log.setPath(s.log_path.empty() ? data / "panel.log" : fs::path(s.log_path));
         log.setEnabled(s.enable_log);
     }
-    void editSettings(const std::function<bool(const UiSettings&)>& apply) {
+    void editSettings(const std::function<NSString*(const UiSettings&)>& apply) {
         if (!settingsWindow_.visible)
             settingsWindow_ = macos::settings::create(runtime->settings(), data, apply);
         [settingsWindow_ makeKeyAndOrderFront:nil];
     }
-    bool applySettings(UiSettings draft) {
+    NSString* applySettings(UiSettings draft) {
         auto& current = runtime->mutableSettings();
         // 设置窗口保持打开期间，用户仍可拖动主面板。
         draft.panel_x = current.panel_x;
         draft.panel_y = current.panel_y;
-        bool changed = formatHotkey(current.toggle_key) != formatHotkey(draft.toggle_key) ||
-                       formatHotkey(current.mode_key) != formatHotkey(draft.mode_key);
-        if (changed && !bindKeys(draft)) {
-            bindKeys(current);
-            showNotice(L"热键被占用，未保存更改。请尝试增加 Ctrl、Option 或 Shift。");
-            return false;
+        const auto staged = data / ("settings." + std::to_string(NSProcessInfo.processInfo.processIdentifier) + ".tmp");
+        UiSettings check;
+        check.toggle_key.key = check.mode_key.key = KeyCode::None;
+        if (!saveSettings(staged, draft) || !loadSettings(staged, check) ||
+            formatHotkey(check.toggle_key) != formatHotkey(draft.toggle_key) ||
+            formatHotkey(check.mode_key) != formatHotkey(draft.mode_key))
+            return @"写入或回读失败，未保存。请检查数据目录权限。";
+        if (!bindKeys(current, draft)) {
+            if (!bindKeys(draft, current)) return @"原快捷键恢复失败，请从菜单栏重新设置。";
+            return @"快捷键注册失败，未保存。请换键或增加修饰键。";
         }
-        if (!saveSettings(data / "settings.json", draft)) {
-            if (changed) bindKeys(current);
-            showNotice(L"无法写入设置，请检查数据目录权限。");
-            return false;
+        std::error_code ec;
+        fs::rename(staged, data / "settings.json", ec);
+        if (ec) {
+            if (!bindKeys(draft, current)) return @"保存和快捷键恢复失败，请从菜单栏重新设置。";
+            return @"无法替换配置文件，未保存。";
         }
         current = draft;
         configureLog(current);
         runtime->applySettings(data);
         logDiag(L"[app] settings applied");
-        return true;
+        return nil;
     }
     void perform(NSInteger action) {
         switch (action) {
@@ -250,9 +266,9 @@ int main() {
         NSTimer* timer = [NSTimer scheduledTimerWithTimeInterval:settings.tick_interval_ms / 1000.0
                                                         repeats:YES block:refresh];
         runtime.setSettingsCallback([&] {
-            services.editSettings([&](const UiSettings& draft) {
+            services.editSettings([&](const UiSettings& draft) -> NSString* {
                 UiSettings before = runtime.settings();
-                if (!services.applySettings(draft)) return false;
+                if (NSString* error = services.applySettings(draft)) return error;
                 const auto& after = runtime.settings();
                 if (before.uia_poll_ms != after.uia_poll_ms || before.uia_idle_ms != after.uia_idle_ms)
                     macos::configureSampling(after.uia_poll_ms, after.uia_idle_ms);
@@ -261,7 +277,7 @@ int main() {
                     timer = [NSTimer scheduledTimerWithTimeInterval:after.tick_interval_ms / 1000.0
                                                            repeats:YES block:refresh];
                 }
-                return true;
+                return nil;
             });
         });
         [NSApp run];

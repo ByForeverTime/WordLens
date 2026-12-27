@@ -103,7 +103,7 @@ inline NSTextField* pathField(NSView* view, int y, NSString* title, const std::w
     return field;
 }
 
-inline NSWindow* create(UiSettings s, std::filesystem::path data, std::function<bool(const UiSettings&)> apply) {
+inline NSWindow* create(UiSettings s, std::filesystem::path data, std::function<NSString*(const UiSettings&)> apply) {
     WLSettingsWindow* dialog = [[WLSettingsWindow alloc] initWithContentRect:NSMakeRect(0, 0, 630, 510)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
     dialog.title = @"词镜 · 设置";
@@ -202,7 +202,7 @@ inline NSWindow* create(UiSettings s, std::filesystem::path data, std::function<
     button(dialog.contentView, @"恢复默认", 14, 14, 110, ^{
         UiSettings defaults;
         status.stringValue = @"";
-        if (!apply(defaults)) return;
+        if (NSString* error = apply(defaults)) { status.stringValue = error; return; }
         saved = defaults;
         [tabs.window makeFirstResponder:nil];
         [theme selectItemAtIndex:int(defaults.theme)];
@@ -274,10 +274,11 @@ inline NSWindow* create(UiSettings s, std::filesystem::path data, std::function<
         draft.uia_idle_ms = idle.intValue;
         draft.empty_hold_ticks = hold.intValue;
         draft.gloss_limit = limit.intValue;
-        if (apply(draft)) {
-            saved = draft;
-            status.stringValue = @"已保存";
-        }
+        if (NSString* error = apply(draft)) { status.stringValue = error; return; }
+        saved = draft;
+        auto message = L"已保存 · 开关 " + formatHotkey(saved.toggle_key) + L" · 模式 " + formatHotkey(saved.mode_key);
+        status.stringValue = [[NSString alloc] initWithBytes:message.data() length:message.size() * sizeof(wchar_t)
+                                                    encoding:NSUTF32LittleEndianStringEncoding];
     });
     save.keyEquivalent = @"\r";
     return dialog;
