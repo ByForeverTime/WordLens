@@ -12,11 +12,12 @@ namespace {
 
 struct Options {
     int pid = 0, interval = 200;
-    bool discover = false, tree = false, once = false, test = false;
+    bool discover = false, tree = false, once = false, test = false, point = false;
 };
 
 void usage() {
-    puts("mac_ime_probe [--discover | --pid PID] [--tree] [--once] [--interval 100..2000]\n"
+    puts("mac_ime_probe [--discover | --pid PID | --point] [--tree] [--once] [--interval 100..2000]\n"
+         "  --point     苹果简体拼音：鼠标悬停候选栏，比较窗口和 AX 命中，不读文字\n"
          "  默认自动跟随输入源，显示匹配进程可见窗口的 AX 文本（非最终候选解析）。\n"
          "  --discover  报告窗口新增(+)、消失(-)、位置/尺寸/层级变化(~)，不读文本\n"
          "  --pid PID   仅检查指定输入法进程（请勿指定编辑器或浏览器）\n"
@@ -160,13 +161,58 @@ bool isSCIMHost(NSString* bid, NSString* owner) {
            [bid isEqualToString:@"com.apple.SCIM-Container"] || [bid isEqualToString:@"com.apple.inputmethod.SCIM"];
 }
 
+// CG 与 AX 均以主屏左上角为原点。按位置交叉检查，不假定窗口与输入源同属一个 PID。
+void inspectPoint(NSArray* windows, NSMutableString* out) {
+    NSPoint mouse = NSEvent.mouseLocation;
+    CGPoint point = CGPointMake(mouse.x, CGRectGetHeight(CGDisplayBounds(CGMainDisplayID())) - mouse.y);
+    int hits = 0;
+    for (NSDictionary* w in windows) {
+        CGRect r;
+        NSDictionary* bounds = w[(id)kCGWindowBounds];
+        if (!bounds || !CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)bounds, &r) ||
+            !CGRectContainsPoint(r, point)) continue;
+        NSNumber* pid = w[(id)kCGWindowOwnerPID];
+        NSString* bid = [NSRunningApplication runningApplicationWithProcessIdentifier:pid.intValue].bundleIdentifier;
+        [out appendFormat:@"[CG] pid=%@ owner=%@ bundle=%@ layer=%@ size=%.0fx%.0f\n", pid,
+            clean(w[(id)kCGWindowOwnerName]), clean(bid), w[(id)kCGWindowLayer], r.size.width, r.size.height];
+        if (++hits == 5) break;
+    }
+    if (!hits) [out appendString:@"[CG] 鼠标下未匹配到窗口\n"];
+    AXUIElementRef system = AXUIElementCreateSystemWide();
+    AXUIElementSetMessagingTimeout(system, 0.15f);
+    AXUIElementRef hit = nullptr;
+    AXError status = AXUIElementCopyElementAtPosition(system, point.x, point.y, &hit);
+    CFRelease(system);
+    id current = CFBridgingRelease(hit);
+    if (!current) [out appendFormat:@"[AX] hit status=%d\n", status];
+    for (int depth = 0; current && depth < 6; ++depth) {
+        auto node = (__bridge AXUIElementRef)current;
+        pid_t pid = 0;
+        AXUIElementGetPid(node, &pid);
+        NSString* role = clean(attr(node, kAXRoleAttribute));
+        NSString* sub = clean(attr(node, kAXSubroleAttribute));
+        CFArrayRef names = nullptr;
+        AXError err = AXUIElementCopyAttributeNames(node, &names);
+        NSArray* attrs = CFBridgingRelease(names);
+        NSMutableArray* fields = [NSMutableArray array];
+        for (NSString* key in @[@"AXValue", @"AXTitle", @"AXDescription", @"AXChildren", @"AXRows", @"AXSelectedChildren"])
+            if ([attrs containsObject:key]) [fields addObject:key];
+        [out appendFormat:@"[AX:%d] pid=%d %@ %@ attrs=%@ status=%d\n", depth, pid, role, sub,
+            [fields componentsJoinedByString:@","], err];
+        if ([role isEqualToString:@"AXWindow"] || [role isEqualToString:@"AXApplication"] ||
+            [sub isEqualToString:@"AXSecureTextField"]) break;
+        current = attr(node, kAXParentAttribute);
+    }
+}
+
 int run(Options opt) {
     if (!opt.discover && !AXIsProcessTrusted()) {
         puts(
             "未获得辅助功能权限。请在 系统设置 → 隐私与安全性 → 辅助功能 中允许启动探针的终端或系统列出的探针，然后重启终端再试。\n也可先运行 --discover，无需读取 AX 文本。");
         return 2;
     }
-    puts(
+    if (opt.point) puts("切到苹果简体拼音，输入 shipin，悬停在候选字上，保持鼠标不动按 Esc。仅输出命中窗口和节点结构，不读取文本。");
+    else puts(
         opt.discover
             ? "仅观察窗口元数据。请切到编辑器后反复输入 shipin 并按 Esc，寻找同步出现/消失的 PID。"
             : "只读 AX 诊断：可能显示输入法窗口内的其他文字。请仅使用测试文本，切换到编辑器输入 shipin，翻页后按 Esc。");
@@ -184,6 +230,20 @@ int run(Options opt) {
                 stringWithFormat:@"[IME] %@ id=%@ bundle=%@\n", sourceProperty(src, kTISPropertyLocalizedName),
                                  sourceID, bundle];
             if (src) CFRelease(src);
+            if (opt.point) {
+                if (!scim || IsSecureEventInputEnabled()) {
+                    [out appendString:@"[等待] 请切换到苹果简体拼音并离开安全输入框\n"];
+                } else {
+                    NSArray* list = CFBridgingRelease(CGWindowListCopyWindowInfo(
+                        kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
+                    if (!list) return 3;
+                    inspectPoint(list, out);
+                }
+                if (![last isEqualToString:out]) { puts(out.UTF8String); fflush(stdout); last = out; }
+                if (!opt.once)
+                    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:opt.interval / 1000.0]];
+                continue;
+            }
             if (scim && opt.tree && !opt.pid) [out appendString:@"[SCIM] 同时匹配扩展、容器和 CursorUIViewService\n"];
             NSArray* list = CFBridgingRelease(CGWindowListCopyWindowInfo(
                 kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID));
@@ -269,7 +329,9 @@ int main(int argc, char** argv) {
                 usage();
                 return 0;
             }
-            if (!strcmp(arg, "--discover"))
+            if (!strcmp(arg, "--point"))
+                opt.point = true;
+            else if (!strcmp(arg, "--discover"))
                 opt.discover = true;
             else if (!strcmp(arg, "--tree"))
                 opt.tree = true;
@@ -286,7 +348,8 @@ int main(int argc, char** argv) {
                 return 1;
             }
         }
-        if (opt.interval < 100 || opt.interval > 2000 || (opt.discover && (opt.pid || opt.tree || opt.once))) {
+        if (opt.interval < 100 || opt.interval > 2000 || (opt.discover && (opt.pid || opt.tree || opt.once)) ||
+            (opt.point && (opt.tree || opt.discover || opt.pid))) {
             usage();
             return 1;
         }
