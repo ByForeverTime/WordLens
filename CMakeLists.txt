@@ -83,7 +83,7 @@ if(APPLE)
         src/platform/mac/ime/provider.mm
         src/platform/mac/ime/parser.cpp
         src/platform/mac/ime/sogou.mm
-        src/platform/mac/ime/apple_pinyin.cpp
+        src/platform/mac/ime/apple_pinyin.mm
     )
     set_target_properties(wordlens_mac PROPERTIES OBJCXX_STANDARD 17 OBJCXX_STANDARD_REQUIRED YES)
     target_compile_options(wordlens_mac PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
