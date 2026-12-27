@@ -11,11 +11,18 @@ WordLens 是 Windows 和 macOS 上的离线输入辅助工具。输入拼音时�
 | 平台 | 模式一：候选翻译 | 模式二：英文前缀 | 应用入口 |
 |---|---|---|---|
 | Windows 10/11 x64 | 微软拼音已实测；搜狗等第三方输入法尚未接入 | 已实现 | `WordLens.exe`，系统托盘 |
-| macOS 开发版 | 搜狗拼音已接入；苹果简体拼音为实验性 AX 读取，尚未验证真机候选 | 已实现，系统安全输入期间暂停 | `WordLens.app`，菜单栏图标 |
+| macOS 测试版（Apple Silicon） | 搜狗拼音已接入；苹果自带简体拼音实测未取得候选，暂不支持 | 已实现，系统安全输入期间暂停 | `WordLens.app`，菜单栏图标 |
 
 模式二不依赖输入法候选。其他输入法需要分别适配，Linux 暂未规划。
 
 ## 快速开始
+
+### 下载与安装
+
+在 GitHub 仓库的 **Releases → Assets** 中选择对应平台的 ZIP。早期版本可能仅提供 Windows 包。
+
+- Windows x64：解压 `WordLens-Windows-x64.zip`，保留同级 `dict/` 目录并运行 `WordLens.exe`。
+- Apple Silicon：解压 `WordLens-macOS-arm64.zip`，将 `WordLens.app` 放入「应用程序」。测试包仅临时签名，未经 Apple 公证，macOS 可能阻止启动。可改用下面的源码构建方式。当前不提供 Intel 预编译包。
 
 ### macOS 开发版
 
