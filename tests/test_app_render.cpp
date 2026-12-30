@@ -103,7 +103,8 @@ void test_app_render_hold() {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     CHECK(runtime.dictReady());
-    CHECK(view.frames.empty() || view.frames.back().rows.empty());
+    // init -> onShowPanel -> clearHeldRows 会立即渲染一帧空白底栏
+    CHECK(view.frames.size() == 1 && view.frames.back().rows.empty());
 
     for (uint64_t rev = 1; rev <= 8; ++rev) {
         services.provider_->snap_ = snap(rev, L"nihao", {L"你好", L"您好"});
@@ -111,13 +112,13 @@ void test_app_render_hold() {
         CHECK(view.frames.back().rows.size() == 2);
         CHECK(view.frames.back().composition == L"nihao");
     }
-    // 内容未变：只应渲染一帧（首帧）
-    CHECK(view.frames.size() == 1);
+    // 内容未变：只应渲染一帧（初始化帧之外仅增一帧）
+    CHECK(view.frames.size() == 2);
 
     // 候选内容变化：应再渲染一帧
     services.provider_->snap_ = snap(9, L"nihao", {L"你好"});
     runtime.tick();
-    CHECK(view.frames.size() == 2);
+    CHECK(view.frames.size() == 3);
     CHECK(view.frames.back().rows.size() == 1);
 
     // 连续 3 次读空才确认关闭：前两次保持显示，第三次清屏
@@ -128,29 +129,35 @@ void test_app_render_hold() {
         runtime.tick();
         CHECK(view.frames.back().rows.size() == 1);
     }
-    CHECK(view.frames.size() == 2);
+    CHECK(view.frames.size() == 3);
     services.idle_sec = 10.0;
     services.provider_->snap_ = snap(12, L"", {});
     runtime.tick();
-    CHECK(view.frames.size() == 3);
+    CHECK(view.frames.size() == 4);
     CHECK(view.frames.back().rows.empty());
 
     // 保存时即使没有候选、也没有下一轮 tick，底栏仍须同步两组快捷键。
     runtime.mutableSettings().toggle_key = {KeyCode::F5, true, false, false};
     runtime.mutableSettings().mode_key = {KeyCode::F6, false, true, true};
     runtime.applySettings(tmp);
-    CHECK(view.frames.size() == 4);
+    CHECK(view.frames.size() == 5);
     CHECK(formatHotkey(view.frames.back().toggle) == L"Ctrl+F5");
     CHECK(formatHotkey(view.frames.back().mode) == L"Alt+Shift+F6");
     services.provider_->snap_ = snap(13, L"nihao", {L"你好"});
+    services.idle_sec = 0.5;
     runtime.tick();
+    CHECK(view.frames.back().composition == L"nihao" && view.frames.back().rows.size() == 1);
     runtime.mutableSettings().mode_key = {KeyCode::F8};
     runtime.applySettings(tmp);
+    // applySettings 会立即清保持态并同步底栏快捷键，下一轮 tick 恢复翻译
+    CHECK(view.frames.back().rows.empty());
+    CHECK(view.frames.back().mode.key == KeyCode::F8);
+    runtime.tick();
     CHECK(view.frames.back().composition == L"nihao" && view.frames.back().rows.size() == 1);
     CHECK(view.frames.back().mode.key == KeyCode::F8);
     runtime.onHidePanel();
     runtime.applySettings(tmp);
-    CHECK(!view.visible() && view.frames.size() == 6);
+    CHECK(!view.visible() && view.frames.size() == 8);
 }
 
 // 回归：Win 端输入停止 / 用户选词完成后翻译内容保留 idle_clear_ms（默认 1500ms），
