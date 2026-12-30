@@ -221,10 +221,11 @@ void AppRuntime::tick() {
         }
     }
 
-    // Win 端输入停止或选词完成后，翻译内容保留 3s；
-    // 距最后一次按键 >= 3s（无输入事件 = 已打完字）或选词后保持满 3s 即清空。
+    // Win 端输入停止或选词完成后，翻译内容保留 idle_clear_ms（默认 1500ms）；
+    // 距最后一次按键达到该阈值（无输入事件 = 已打完字）即清空翻译与输入串。
     const double idle_sec = services_.secondsSinceLastInput();
-    if (idle_sec >= kIdleClearSeconds) {
+    const double idle_clear_sec = std::max(0.05, settings_.idle_clear_ms / 1000.0);
+    if (idle_sec >= idle_clear_sec) {
         rows.clear();
         composition.clear();
     } else if (rows.empty() && !current_rows_.empty()) {

@@ -181,8 +181,8 @@ bool loadSettings(const std::filesystem::path& path, UiSettings& out) {
                 out.opacity = parseIntClamped(v, 50, 100, out.opacity);
                 has_opacity = true;
             } else if (k == "transparent" && !has_opacity) {
-                // 兼容旧版布尔半透明开关：未配置 opacity 时映射为旧的固定值 86%
-                out.opacity = (v == "1" || lower(v) == "true") ? 86 : 100;
+                // 兼容旧版布尔半透明开关：未配置 opacity 时映射为 85%
+                out.opacity = (v == "1" || lower(v) == "true") ? 85 : 100;
             } else if (k == "click_to_copy") {
                 out.click_to_copy = (v == "1" || lower(v) == "true");
             } else if (k == "auto_start") {
@@ -217,6 +217,8 @@ bool loadSettings(const std::filesystem::path& path, UiSettings& out) {
                 out.uia_idle_ms = parseIntClamped(v, 100, 2000, out.uia_idle_ms);
             } else if (k == "empty_hold_ticks") {
                 out.empty_hold_ticks = parseIntClamped(v, 1, 10, out.empty_hold_ticks);
+            } else if (k == "idle_clear_ms") {
+                out.idle_clear_ms = parseIntClamped(v, 300, 10000, out.idle_clear_ms);
             } else if (k == "panel_x") {
                 out.panel_x = std::stoi(v);
             } else if (k == "panel_y") {
@@ -257,6 +259,7 @@ bool saveSettings(const std::filesystem::path& path, const UiSettings& s) {
     out << "uia_poll_ms=" << s.uia_poll_ms << "\n";
     out << "uia_idle_ms=" << s.uia_idle_ms << "\n";
     out << "empty_hold_ticks=" << s.empty_hold_ticks << "\n";
+    out << "idle_clear_ms=" << std::clamp(s.idle_clear_ms, 300, 10000) << "\n";
     out << "panel_x=" << s.panel_x << "\n";
     out << "panel_y=" << s.panel_y << "\n";
     out.close();

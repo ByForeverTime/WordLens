@@ -119,8 +119,8 @@ void test_app_render_hold() {
     CHECK(view.frames.back().rows.size() == 1);
 
     // 连续 3 次读空才确认关闭：前两次保持显示，第三次清屏
-    // （前两次距最后按键 < 3s 保持显示；第三次已超过 3s 且空候选确认次数达标）
-    services.idle_sec = 1.0;
+    // （前两次距最后按键 < 1.5s 保持显示；第三次已超过 1.5s 且空候选确认次数达标）
+    services.idle_sec = 0.5;
     for (uint64_t rev = 10; rev <= 11; ++rev) {
         services.provider_->snap_ = snap(rev, L"", {});
         runtime.tick();
@@ -151,9 +151,9 @@ void test_app_render_hold() {
     CHECK(!view.visible() && view.frames.size() == 6);
 }
 
-// 回归：Win 端输入停止 / 用户选词完成后翻译内容保留 3s，超过 3s 才清空；
-// 无输入事件超过 3s 时即使候选窗残留也不再展示翻译。
-void test_app_idle_clear_after_3s() {
+// 回归：Win 端输入停止 / 用户选词完成后翻译内容保留 idle_clear_ms（默认 1500ms），
+// 达到阈值即清空；无输入事件超时时即使候选窗残留也不再展示翻译。
+void test_app_idle_clear_setting() {
     const auto tmp = std::filesystem::temp_directory_path() / "wordlens_idle_clear_test";
     std::error_code ec;
     std::filesystem::remove_all(tmp, ec);
@@ -163,6 +163,7 @@ void test_app_idle_clear_after_3s() {
     FakeServices services;
     UiSettings settings;
     settings.initial_mode = Mode::Ime;
+    CHECK(settings.idle_clear_ms == 1500);
     AppRuntime runtime(view, services, settings);
     CHECK(runtime.init(tmp, tmp / "no_dict"));
     for (int i = 0; i < 100 && !runtime.dictReady(); ++i) {
@@ -178,7 +179,7 @@ void test_app_idle_clear_after_3s() {
     CHECK(view.frames.back().composition == L"ship");
     const size_t shown_frames = view.frames.size();
 
-    // 2. 选词完成（候选读空），但距最后一次按键不足 3s：保持上次翻译
+    // 2. 选词完成（候选读空），但距最后一次按键不足 1.5s：保持上次翻译
     services.idle_sec = 0.5;
     for (uint64_t rev = 2; rev <= 6; ++rev) {
         services.provider_->snap_ = snap(rev, L"", {});
@@ -188,20 +189,20 @@ void test_app_idle_clear_after_3s() {
         CHECK(view.frames.back().composition == L"ship");
     }
 
-    // 3. 距最后一次按键达到 3s：清空翻译与输入串
-    services.idle_sec = 3.0;
+    // 3. 距最后一次按键达到 1.5s：清空翻译与输入串
+    services.idle_sec = 1.5;
     runtime.tick();
     CHECK(view.frames.size() == shown_frames + 1);
     CHECK(view.frames.back().rows.empty());
     CHECK(view.frames.back().composition.empty());
 
-    // 4. 无输入事件 >= 3s：即使 UIA 仍读到旧候选，也不再展示翻译
-    services.idle_sec = 3.1;
+    // 4. 无输入事件 >= 1.5s：即使 UIA 仍读到旧候选，也不再展示翻译
+    services.idle_sec = 1.6;
     services.provider_->snap_ = snap(10, L"ship", {L"船"});
     runtime.tick();
     CHECK(view.frames.back().rows.empty());
 
-    // 5. 模式二：字母流结束（定稿键清空）后同样保留 3s 再清空
+    // 5. 模式二：字母流结束（定稿键清空）后同样保留 1.5s 再清空
     runtime.onToggleMode();
     CHECK(runtime.controller().mode() == Mode::Prefix);
     services.idle_sec = 0.1;
@@ -212,16 +213,35 @@ void test_app_idle_clear_after_3s() {
     const size_t prefix_frames = view.frames.size();
 
     runtime.onClearLetters();
-    services.idle_sec = 1.0;
+    services.idle_sec = 0.5;
     runtime.tick();
     CHECK(view.frames.size() == prefix_frames);
     CHECK(view.frames.back().composition == L"ship");
 
-    services.idle_sec = 3.1;
+    services.idle_sec = 1.6;
     runtime.tick();
     CHECK(view.frames.size() == prefix_frames + 1);
     CHECK(view.frames.back().rows.empty());
     CHECK(view.frames.back().composition.empty());
+
+    // 6. 高级设置可调：改为 500ms 后按新阈值清空
+    runtime.mutableSettings().idle_clear_ms = 500;
+    runtime.applySettings(tmp);
+    services.idle_sec = 0.1;
+    for (wchar_t ch : std::wstring(L"ship")) runtime.onLetter(ch);
+    runtime.tick();
+    CHECK(view.frames.back().rows.size() == 1);
+    const size_t custom_frames = view.frames.size();
+
+    services.idle_sec = 0.4;
+    runtime.tick();
+    CHECK(view.frames.size() == custom_frames);
+    CHECK(view.frames.back().composition == L"ship");
+
+    services.idle_sec = 0.5;
+    runtime.tick();
+    CHECK(view.frames.size() == custom_frames + 1);
+    CHECK(view.frames.back().rows.empty());
 
     std::filesystem::remove_all(tmp, ec);
 }

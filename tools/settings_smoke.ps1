@@ -18,6 +18,8 @@ public static class WLSettingsSmoke {
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     public static IntPtr Find(string cls) {
         IntPtr r = IntPtr.Zero;
         EnumWindows((h,l) => {
@@ -57,19 +59,33 @@ if (-not [WLSettingsSmoke]::IsWindowVisible($overlay)) {
     Start-Sleep -Milliseconds 250
 }
 
-# Click [settings] in overlay title bar (x=376,y=15), and release in the same region.
+# Click [settings] in overlay title bar (center = width - 62 at 96 DPI), and release in the same region.
+$rect = New-Object WLSettingsSmoke+RECT
+[void][WLSettingsSmoke]::GetWindowRect($overlay, [ref]$rect)
+$settingsX = ($rect.Right - $rect.Left) - 62
 $WM_LBUTTONDOWN = 0x0201
 $WM_LBUTTONUP = 0x0202
-[void][WLSettingsSmoke]::PostMessage($overlay, $WM_LBUTTONDOWN, [IntPtr]1, [IntPtr]((15 -shl 16) -bor 376))
-[void][WLSettingsSmoke]::PostMessage($overlay, $WM_LBUTTONUP, [IntPtr]0, [IntPtr]((15 -shl 16) -bor 376))
+[void][WLSettingsSmoke]::PostMessage($overlay, $WM_LBUTTONDOWN, [IntPtr]1, [IntPtr]((15 -shl 16) -bor $settingsX))
+[void][WLSettingsSmoke]::PostMessage($overlay, $WM_LBUTTONUP, [IntPtr]0, [IntPtr]((15 -shl 16) -bor $settingsX))
 
 $dlg = Wait-Window "WordLensSettingsWnd" $TimeoutMs
 if ($dlg -eq [IntPtr]::Zero) { Write-Host "[settings_smoke] settings dialog not found"; exit 1 }
 
-$tab = [WLSettingsSmoke]::GetDlgItem($dlg, 1000)
-$children0 = [WLSettingsSmoke]::CountChildren($dlg)
-$opacityTrack = [WLSettingsSmoke]::GetDlgItem($dlg, 1007)
-$opacityOk = ($opacityTrack -ne [IntPtr]::Zero)
+# SettingsDialog::show() creates the top-level window before buildUi(), so wait for controls.
+$deadline = (Get-Date).AddMilliseconds($TimeoutMs)
+do {
+    $tab = [WLSettingsSmoke]::GetDlgItem($dlg, 1000)
+    $children0 = [WLSettingsSmoke]::CountChildren($dlg)
+    if ($tab -ne [IntPtr]::Zero -and $children0 -gt 20) { break }
+    Start-Sleep -Milliseconds 50
+} while ((Get-Date) -lt $deadline)
+$opacityCombo = [WLSettingsSmoke]::GetDlgItem($dlg, 1007)
+$clsBuf = New-Object System.Text.StringBuilder 128
+[void][WLSettingsSmoke]::GetClassName($opacityCombo, $clsBuf, 128)
+$opacityOk = ($opacityCombo -ne [IntPtr]::Zero -and $clsBuf.ToString() -eq "ComboBox")
+$CB_GETCOUNT = 0x0146
+$opacityItems = [int][WLSettingsSmoke]::SendMessage($opacityCombo, $CB_GETCOUNT, [IntPtr]::Zero, [IntPtr]::Zero)
+if ($opacityItems -lt 11) { $opacityOk = $false }
 if ($tab -eq [IntPtr]::Zero) { Write-Host "[settings_smoke] tab control not found"; exit 1 }
 
 # Real tab clicks generate TCN_SELCHANGE (TCM_SETCURSEL alone does not).
@@ -103,10 +119,10 @@ $wb = Join-Path $dataDir "user_wordbook.tsv"
 $iniText = if (Test-Path $ini) { Get-Content $ini -Raw -Encoding UTF8 } else { "" }
 $keys = @("enable_log=", "log_path=", "log_level=", "log_max_kb=", "wordbook_path=",
           "toggle_key=", "mode_key=", "click_to_copy=", "opacity=", "tick_interval_ms=",
-          "uia_poll_ms=", "uia_idle_ms=", "empty_hold_ticks=", "gloss_limit=")
+          "uia_poll_ms=", "uia_idle_ms=", "empty_hold_ticks=", "idle_clear_ms=", "gloss_limit=")
 $missing = @($keys | Where-Object { $iniText -notmatch [regex]::Escape($_) })
 $wbText = if (Test-Path $wb) { Get-Content $wb -Raw -Encoding UTF8 } else { "" }
 $templateOk = ($wbText.Contains("#zh2en") -and $wbText.Contains("#en2zh"))
 
-Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) opacity_track=$opacityOk wordbook_template=$templateOk"
+Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) opacity_combo=$opacityOk($opacityItems) wordbook_template=$templateOk"
 if (-not $tabSwitchOk -or -not $staysOpen -or -not $closed -or $missing.Count -gt 0 -or -not $opacityOk -or -not $templateOk) { exit 1 }

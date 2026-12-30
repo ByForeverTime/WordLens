@@ -28,7 +28,7 @@ constexpr int kLogEnable = 1020, kLogLevel = 1021, kLogPath = 1022;
 constexpr int kLogBrowse = 1023, kLogMaxKb = 1024;
 constexpr int kWordbookPath = 1025, kWordbookBrowse = 1026, kWordbookOpen = 1027;
 constexpr int kTickMs = 1030, kUiaActiveMs = 1031, kUiaIdleMs = 1032;
-constexpr int kEmptyHold = 1033, kGlossLimit = 1034;
+constexpr int kEmptyHold = 1033, kGlossLimit = 1034, kIdleClearMs = 1035;
 constexpr int kReset = 1040, kSave = 1041, kHint = 1099, kStatus = 1042;
 
 HINSTANCE hinst() { return GetModuleHandleW(nullptr); }
@@ -115,9 +115,14 @@ int getInt(HWND ctrl, int def, int lo, int hi) {
     }
 }
 
-void updateOpacityLabel(HWND track, HWND label) {
-    const int pos = static_cast<int>(SendMessageW(track, TBM_GETPOS, 0, 0));
-    setText(label, std::to_wstring(std::clamp(pos, 50, 100)) + L"%");
+int parseOpacity(const std::wstring& s) {
+    const std::wstring digits = s.find(L'%') == std::wstring::npos
+                                    ? s : s.substr(0, s.find(L'%'));
+    try {
+        return std::clamp(std::stoi(digits), 50, 100);
+    } catch (...) {
+        return 100;
+    }
 }
 
 KeyCode parseKeyName(const std::wstring& s) {
@@ -178,7 +183,7 @@ void SettingsDialog::show(HWND owner) {
     }
     INITCOMMONCONTROLSEX icex{};
     icex.dwSize = sizeof(icex);
-    icex.dwICC = ICC_BAR_CLASSES | ICC_TAB_CLASSES; // 不透明度滑块 + 页签
+    icex.dwICC = ICC_TAB_CLASSES; // 页签
     InitCommonControlsEx(&icex);
 
     WNDCLASSEXW wc{};
@@ -269,13 +274,7 @@ void SettingsDialog::buildUi(HWND owner) {
                                         {L"0.8×", L"0.9×", L"1.0×", L"1.15×"}));
     addToTab(0, chk_numbers_ = addCheck(hwnd_, kNumbers, L"显示候选编号", 36, 212));
     label(0, L"不透明度", 36, 236, 76);
-    addToTab(0, track_opacity_ = CreateWindowW(
-        TRACKBAR_CLASSW, nullptr, WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS,
-        116, 230, 108, 26, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTransparent)),
-        hinst(), nullptr));
-    SendMessageW(track_opacity_, TBM_SETRANGE, TRUE, MAKELPARAM(50, 100));
-    SendMessageW(track_opacity_, TBM_SETPAGESIZE, 0, 5);
-    addToTab(0, lbl_opacity_ = addLabel(hwnd_, L"100%", 230, 236, 44));
+    addToTab(0, combo_opacity_ = addCombo(hwnd_, kTransparent, 116, 234, 156, {}));
 
     group(0, L"全局热键（可加 Ctrl / Alt / Shift 修饰键）", 296, 44, 268, 214);
     label(0, L"总开关", 308, 74, 64);
@@ -337,7 +336,7 @@ void SettingsDialog::buildUi(HWND owner) {
          36, 396, 508, 48);
 
     // ===== Tab 2：高级 =====
-    group(2, L"刷新与读取节奏（调整后立即生效）", 24, 44, 540, 244);
+    group(2, L"刷新与读取节奏（调整后立即生效）", 24, 44, 540, 264);
     label(2, L"主循环刷新间隔", 36, 74, 130);
     addToTab(2, edit_tick_ms_ = addEdit(hwnd_, kTickMs, 174, 72, 80));
     label(2, L"ms（80，30–500；小=跟手，大=省 CPU）", 262, 74, 290);
@@ -358,13 +357,17 @@ void SettingsDialog::buildUi(HWND owner) {
     addToTab(2, edit_gloss_limit_ = addEdit(hwnd_, kGlossLimit, 174, 232, 80));
     label(2, L"条（3，1–6；单条候选释义上限）", 262, 234, 290);
 
-    group(2, L"说明", 24, 300, 540, 184);
+    label(2, L"输入结束清屏延迟", 36, 274, 130);
+    addToTab(2, edit_idle_clear_ms_ = addEdit(hwnd_, kIdleClearMs, 174, 272, 80));
+    label(2, L"ms（1500，300–10000；输入结束后清空翻译）", 262, 274, 290);
+
+    group(2, L"说明", 24, 320, 540, 164);
     hint(2, L"• 主循环刷新决定查词与渲染频率；UIA 轮询决定读取候选的频率。\r\n"
             L"• 若机器性能有限或输入法较卡顿，可适当调大这些间隔。\r\n"
-            L"• 空候选确认次数越大，候选窗重建越不容易导致面板闪动，\r\n"
-            L"  但真正结束时清屏也会略慢一点。\r\n"
+            L"• 空候选确认次数越大，候选窗重建越不容易导致面板闪动。\r\n"
+            L"• 输入结束清屏延迟：距最后一次按键超过该时间即清空翻译。\r\n"
             L"• 所有修改保存在 %LOCALAPPDATA%\\WordLens\\settings.json。",
-         36, 326, 508, 140);
+         36, 344, 508, 132);
 
     addButton(hwnd_, kReset, L"恢复默认", 380, 518, 100, 28);
     HWND save_btn = addButton(hwnd_, kSave, L"保存", 490, 518, 90, 28);
@@ -390,9 +393,21 @@ void SettingsDialog::loadControls() {
     SendMessageW(combo_initial_mode_, CB_SETCURSEL,
                  settings_.initial_mode == Mode::Prefix ? 1 : 0, 0);
     setCheck(chk_numbers_, settings_.show_numbers);
-    SendMessageW(track_opacity_, TBM_SETPOS, TRUE,
-                 std::clamp(settings_.opacity, 50, 100));
-    updateOpacityLabel(track_opacity_, lbl_opacity_);
+    SendMessageW(combo_opacity_, CB_RESETCONTENT, 0, 0);
+    for (int v = 50; v <= 100; v += 5) {
+        const std::wstring item = std::to_wstring(v) + L"%";
+        SendMessageW(combo_opacity_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
+    }
+    const int op = std::clamp(settings_.opacity, 50, 100);
+    int op_idx = (op - 50) / 5;
+    if (op % 5 != 0) {
+        // 兼容旧版滑块保存的非 5 的倍数（例如 73%）
+        while (op_idx < 11 && 50 + op_idx * 5 < op) ++op_idx;
+        const std::wstring custom = std::to_wstring(op) + L"%";
+        SendMessageW(combo_opacity_, CB_INSERTSTRING, op_idx,
+                     reinterpret_cast<LPARAM>(custom.c_str()));
+    }
+    SendMessageW(combo_opacity_, CB_SETCURSEL, op_idx, 0);
     setCheck(chk_click_copy_, settings_.click_to_copy);
     setCheck(chk_auto_start_, settings_.auto_start);
 
@@ -420,6 +435,7 @@ void SettingsDialog::loadControls() {
     setText(edit_uia_idle_ms_, std::to_wstring(settings_.uia_idle_ms));
     setText(edit_empty_hold_, std::to_wstring(settings_.empty_hold_ticks));
     setText(edit_gloss_limit_, std::to_wstring(settings_.gloss_limit));
+    setText(edit_idle_clear_ms_, std::to_wstring(settings_.idle_clear_ms));
 }
 
 void SettingsDialog::apply() {
@@ -436,8 +452,7 @@ void SettingsDialog::apply() {
                            ? Mode::Prefix : Mode::Ime;
 
     settings_.show_numbers = getCheck(chk_numbers_);
-    settings_.opacity = std::clamp(
-        static_cast<int>(SendMessageW(track_opacity_, TBM_GETPOS, 0, 0)), 50, 100);
+    settings_.opacity = parseOpacity(getText(combo_opacity_));
     settings_.click_to_copy = getCheck(chk_click_copy_);
     settings_.auto_start = getCheck(chk_auto_start_);
 
@@ -466,6 +481,7 @@ void SettingsDialog::apply() {
     settings_.uia_idle_ms = getInt(edit_uia_idle_ms_, settings_.uia_idle_ms, 100, 2000);
     settings_.empty_hold_ticks = getInt(edit_empty_hold_, settings_.empty_hold_ticks, 1, 10);
     settings_.gloss_limit = getInt(edit_gloss_limit_, settings_.gloss_limit, 1, 6);
+    settings_.idle_clear_ms = getInt(edit_idle_clear_ms_, settings_.idle_clear_ms, 300, 10000);
 
     if (on_apply_) on_apply_();
 }
@@ -550,10 +566,6 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             self->showTab(static_cast<int>(SendMessageW(self->tab_, TCM_GETCURSEL, 0, 0)));
             return 0;
         }
-    }
-    if (msg == WM_HSCROLL && self && reinterpret_cast<HWND>(lp) == self->track_opacity_) {
-        updateOpacityLabel(self->track_opacity_, self->lbl_opacity_);
-        return 0;
     }
     if (msg == WM_COMMAND && self) {
         const int id = LOWORD(wp);

@@ -66,6 +66,7 @@ void test_settings_and_wordbook_template() {
     CHECK(loaded.uia_poll_ms == 120);
     CHECK(loaded.uia_idle_ms == 300);
     CHECK(loaded.empty_hold_ticks == 3);
+    CHECK(loaded.idle_clear_ms == 1500);
     CHECK(loaded.gloss_limit == 3);
     CHECK(loaded.log_level == 2 && loaded.log_max_kb == 512);
     CHECK(loaded.click_to_copy);
@@ -95,6 +96,7 @@ void test_settings_and_wordbook_template() {
     custom.uia_poll_ms = 200;
     custom.uia_idle_ms = 500;
     custom.empty_hold_ticks = 5;
+    custom.idle_clear_ms = 2200;
     custom.gloss_limit = 4;
     custom.panel_width = 520;
     custom.max_rows = 8;
@@ -112,7 +114,7 @@ void test_settings_and_wordbook_template() {
           && !back.toggle_key.shift);
     CHECK(back.mode_key.key == KeyCode::F12 && back.mode_key.shift && !back.mode_key.ctrl);
     CHECK(back.tick_interval_ms == 120 && back.uia_poll_ms == 200 && back.uia_idle_ms == 500);
-    CHECK(back.empty_hold_ticks == 5 && back.gloss_limit == 4);
+    CHECK(back.empty_hold_ticks == 5 && back.idle_clear_ms == 2200 && back.gloss_limit == 4);
     CHECK(back.panel_width == 520 && back.max_rows == 8);
     CHECK(!back.click_to_copy);
     CHECK(back.auto_start);
@@ -129,7 +131,7 @@ void test_settings_and_wordbook_template() {
     CHECK(compat.toggle_key.key == KeyCode::F11 && !compat.toggle_key.ctrl);
     CHECK(compat.mode_key.key == KeyCode::F12 && !compat.mode_key.alt);
     CHECK(compat.tick_interval_ms == 30 && compat.empty_hold_ticks == 10);
-    CHECK(compat.opacity == 86); // 旧版 transparent=1 映射为半透明 86%
+    CHECK(compat.opacity == 85); // 旧版 transparent=1 映射为 85%
 
     // 5. 不透明度 50–100 边界与旧配置兼容优先级
     {
@@ -153,6 +155,20 @@ void test_settings_and_wordbook_template() {
     UiSettings both;
     CHECK(loadSettings(ini, both));
     CHECK(both.opacity == 70); // 新键优先于旧布尔键
+    {
+        std::ofstream edge(ini, std::ios::binary | std::ios::trunc);
+        edge << "idle_clear_ms=50\n";
+    }
+    UiSettings low_idle;
+    CHECK(loadSettings(ini, low_idle));
+    CHECK(low_idle.idle_clear_ms == 300);
+    {
+        std::ofstream edge(ini, std::ios::binary | std::ios::trunc);
+        edge << "idle_clear_ms=99999\n";
+    }
+    UiSettings high_idle;
+    CHECK(loadSettings(ini, high_idle));
+    CHECK(high_idle.idle_clear_ms == 10000);
 
     std::filesystem::remove_all(kTmp, ec);
 }

@@ -44,9 +44,8 @@ private:
 
     // 常规与快捷键
     HWND combo_theme_ = nullptr, combo_layout_ = nullptr, combo_font_ = nullptr;
-    HWND combo_ratio_ = nullptr, combo_initial_mode_ = nullptr;
+    HWND combo_ratio_ = nullptr, combo_initial_mode_ = nullptr, combo_opacity_ = nullptr;
     HWND chk_numbers_ = nullptr, chk_click_copy_ = nullptr;
-    HWND track_opacity_ = nullptr, lbl_opacity_ = nullptr;
     HWND chk_auto_start_ = nullptr;
     HWND chk_toggle_ctrl_ = nullptr, chk_toggle_alt_ = nullptr, chk_toggle_shift_ = nullptr;
     HWND edit_toggle_ = nullptr;
@@ -62,7 +61,7 @@ private:
     // 高级
     HWND edit_tick_ms_ = nullptr, edit_uia_active_ms_ = nullptr;
     HWND edit_uia_idle_ms_ = nullptr, edit_empty_hold_ = nullptr;
-    HWND edit_gloss_limit_ = nullptr;
+    HWND edit_gloss_limit_ = nullptr, edit_idle_clear_ms_ = nullptr;
     HWND status_ = nullptr;
 };
 

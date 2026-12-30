@@ -72,6 +72,7 @@ struct UiSettings {
     int uia_poll_ms = 120;         // UIA 活跃输入时读取间隔
     int uia_idle_ms = 300;         // UIA 静止时读取间隔
     int empty_hold_ticks = 3;      // 连续多少次读空才确认候选结束
+    int idle_clear_ms = 1500;      // 输入停止 / 选词完成后多久清空翻译（300–10000）
 
     int panel_x = -1;          // -1 表示由平台层默认放右上角
     int panel_y = -1;
