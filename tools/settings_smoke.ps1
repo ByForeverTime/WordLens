@@ -20,6 +20,7 @@ public static class WLSettingsSmoke {
     [DllImport("user32.dll")] public static extern int GetDlgCtrlID(IntPtr h);
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll", EntryPoint="SendMessageW", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageText(IntPtr h, uint m, IntPtr w, StringBuilder l);
     public static IntPtr Find(string cls) {
         IntPtr r = IntPtr.Zero;
         EnumWindows((h,l) => {
@@ -79,13 +80,16 @@ do {
     if ($tab -ne [IntPtr]::Zero -and $children0 -gt 20) { break }
     Start-Sleep -Milliseconds 50
 } while ((Get-Date) -lt $deadline)
-$opacityCombo = [WLSettingsSmoke]::GetDlgItem($dlg, 1007)
+$opacityEdit = [WLSettingsSmoke]::GetDlgItem($dlg, 1007)
 $clsBuf = New-Object System.Text.StringBuilder 128
-[void][WLSettingsSmoke]::GetClassName($opacityCombo, $clsBuf, 128)
-$opacityOk = ($opacityCombo -ne [IntPtr]::Zero -and $clsBuf.ToString() -eq "ComboBox")
-$CB_GETCOUNT = 0x0146
-$opacityItems = [int][WLSettingsSmoke]::SendMessage($opacityCombo, $CB_GETCOUNT, [IntPtr]::Zero, [IntPtr]::Zero)
-if ($opacityItems -lt 11) { $opacityOk = $false }
+[void][WLSettingsSmoke]::GetClassName($opacityEdit, $clsBuf, 128)
+# GetWindowText cannot read controls across processes; WM_GETTEXT is marshaled by Windows.
+$valBuf = New-Object System.Text.StringBuilder 32
+[void][WLSettingsSmoke]::SendMessageText($opacityEdit, 0x000D, [IntPtr]32, $valBuf)
+$opacityVal = 0
+$opacityOk = ($opacityEdit -ne [IntPtr]::Zero -and $clsBuf.ToString() -eq "Edit" -and
+              [int]::TryParse($valBuf.ToString(), [ref]$opacityVal) -and
+              $opacityVal -ge 50 -and $opacityVal -le 100)
 if ($tab -eq [IntPtr]::Zero) { Write-Host "[settings_smoke] tab control not found"; exit 1 }
 
 # Real tab clicks generate TCN_SELCHANGE (TCM_SETCURSEL alone does not).
@@ -124,5 +128,5 @@ $missing = @($keys | Where-Object { $iniText -notmatch [regex]::Escape($_) })
 $wbText = if (Test-Path $wb) { Get-Content $wb -Raw -Encoding UTF8 } else { "" }
 $templateOk = ($wbText.Contains("#zh2en") -and $wbText.Contains("#en2zh"))
 
-Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) opacity_combo=$opacityOk($opacityItems) wordbook_template=$templateOk"
+Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) opacity_edit=$opacityOk($opacityVal) wordbook_template=$templateOk"
 if (-not $tabSwitchOk -or -not $staysOpen -or -not $closed -or $missing.Count -gt 0 -or -not $opacityOk -or -not $templateOk) { exit 1 }

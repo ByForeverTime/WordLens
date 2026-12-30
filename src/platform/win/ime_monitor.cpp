@@ -110,20 +110,25 @@ LRESULT CALLBACK ImeMonitor::hookProc(int nCode, WPARAM wp, LPARAM lp) {
 
     {
         std::lock_guard<std::mutex> lk(self->mu_);
+        // 只把真正的输入/选词按键视为「用户还在打字」：
+        // Alt+Tab、Ctrl、方向键、F 键等导航/修饰键不得刷新 last_key_time_，
+        // 否则切换窗口会让 idle_clear_ms 保持期与 UIA 轮询重新激活，导致旧翻译复现。
         if (vk >= 'A' && vk <= 'Z') {
             const wchar_t ch = static_cast<wchar_t>(vk - 'A' + 'a');
             self->typed_.push_back(ch);
             if (mode == 2 && self->on_letter_) self->on_letter_(ch);
+            self->last_key_time_ = nowSeconds();
         } else if (vk == VK_BACK) {
             if (!self->typed_.empty()) self->typed_.pop_back();
             if (mode == 2 && self->on_backspace_) self->on_backspace_();
+            self->last_key_time_ = nowSeconds();
         } else if (vk == VK_SPACE || vk == VK_RETURN || vk == VK_ESCAPE ||
                    (vk >= '0' && vk <= '9')) {
             self->typed_.clear();
             self->clear_epoch_.fetch_add(1);
             if (mode == 2 && self->on_clear_) self->on_clear_();
+            self->last_key_time_ = nowSeconds();
         }
-        self->last_key_time_ = nowSeconds();
     }
     return CallNextHookEx(nullptr, nCode, wp, lp);
 }

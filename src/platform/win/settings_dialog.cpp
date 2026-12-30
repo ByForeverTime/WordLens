@@ -115,16 +115,6 @@ int getInt(HWND ctrl, int def, int lo, int hi) {
     }
 }
 
-int parseOpacity(const std::wstring& s) {
-    const std::wstring digits = s.find(L'%') == std::wstring::npos
-                                    ? s : s.substr(0, s.find(L'%'));
-    try {
-        return std::clamp(std::stoi(digits), 50, 100);
-    } catch (...) {
-        return 100;
-    }
-}
-
 KeyCode parseKeyName(const std::wstring& s) {
     std::wstring t;
     for (wchar_t c : s) {
@@ -259,7 +249,7 @@ void SettingsDialog::buildUi(HWND owner) {
     };
 
     // ===== Tab 0：常规与快捷键 =====
-    group(0, L"外观", 24, 44, 260, 214);
+    group(0, L"外观", 24, 44, 260, 220);
     label(0, L"主题", 36, 72, 76);
     addToTab(0, combo_theme_ = addCombo(hwnd_, kTheme, 116, 70, 156,
                                         {L"跟随系统", L"浅色", L"暗色"}));
@@ -273,10 +263,11 @@ void SettingsDialog::buildUi(HWND owner) {
     addToTab(0, combo_ratio_ = addCombo(hwnd_, kRatio, 116, 178, 156,
                                         {L"0.8×", L"0.9×", L"1.0×", L"1.15×"}));
     addToTab(0, chk_numbers_ = addCheck(hwnd_, kNumbers, L"显示候选编号", 36, 212));
-    label(0, L"不透明度", 36, 236, 76);
-    addToTab(0, combo_opacity_ = addCombo(hwnd_, kTransparent, 116, 234, 156, {}));
+    label(0, L"不透明度", 36, 238, 76);
+    addToTab(0, edit_opacity_ = addEdit(hwnd_, kTransparent, 116, 238, 80));
+    label(0, L"%（50–100）", 204, 238, 100);
 
-    group(0, L"全局热键（可加 Ctrl / Alt / Shift 修饰键）", 296, 44, 268, 214);
+    group(0, L"全局热键（可加 Ctrl / Alt / Shift 修饰键）", 296, 44, 268, 220);
     label(0, L"总开关", 308, 74, 64);
     addToTab(0, chk_toggle_ctrl_ = addCheck(hwnd_, kToggleCtrl, L"Ctrl", 374, 74, 48));
     addToTab(0, chk_toggle_alt_ = addCheck(hwnd_, kToggleAlt, L"Alt", 424, 74, 42));
@@ -393,21 +384,7 @@ void SettingsDialog::loadControls() {
     SendMessageW(combo_initial_mode_, CB_SETCURSEL,
                  settings_.initial_mode == Mode::Prefix ? 1 : 0, 0);
     setCheck(chk_numbers_, settings_.show_numbers);
-    SendMessageW(combo_opacity_, CB_RESETCONTENT, 0, 0);
-    for (int v = 50; v <= 100; v += 5) {
-        const std::wstring item = std::to_wstring(v) + L"%";
-        SendMessageW(combo_opacity_, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
-    }
-    const int op = std::clamp(settings_.opacity, 50, 100);
-    int op_idx = (op - 50) / 5;
-    if (op % 5 != 0) {
-        // 兼容旧版滑块保存的非 5 的倍数（例如 73%）
-        while (op_idx < 11 && 50 + op_idx * 5 < op) ++op_idx;
-        const std::wstring custom = std::to_wstring(op) + L"%";
-        SendMessageW(combo_opacity_, CB_INSERTSTRING, op_idx,
-                     reinterpret_cast<LPARAM>(custom.c_str()));
-    }
-    SendMessageW(combo_opacity_, CB_SETCURSEL, op_idx, 0);
+    setText(edit_opacity_, std::to_wstring(std::clamp(settings_.opacity, 50, 100)));
     setCheck(chk_click_copy_, settings_.click_to_copy);
     setCheck(chk_auto_start_, settings_.auto_start);
 
@@ -452,7 +429,7 @@ void SettingsDialog::apply() {
                            ? Mode::Prefix : Mode::Ime;
 
     settings_.show_numbers = getCheck(chk_numbers_);
-    settings_.opacity = parseOpacity(getText(combo_opacity_));
+    settings_.opacity = getInt(edit_opacity_, settings_.opacity, 50, 100);
     settings_.click_to_copy = getCheck(chk_click_copy_);
     settings_.auto_start = getCheck(chk_auto_start_);
 
