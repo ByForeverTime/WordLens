@@ -45,6 +45,7 @@ public:
     void startInputMonitor(std::function<void(wchar_t)> on_letter,
                            std::function<void()> on_backspace,
                            std::function<void()> on_clear) override;
+    double secondsSinceLastInput() const override { return monitor_.secondsSinceLastKey(); }
     void quit() override;
 
     ImeMonitor& monitor() noexcept { return monitor_; }

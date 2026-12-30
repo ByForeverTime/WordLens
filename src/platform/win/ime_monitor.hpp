@@ -35,6 +35,8 @@ public:
     // 每次输入串被清空（提交/取消/外部清理）递增，供 Provider 区分
     // 「UIA 瞬时读空」与「用户已结束本轮输入」
     uint64_t clearEpoch() const noexcept { return clear_epoch_.load(); }
+    // 距最后一次按键的秒数（未收到过按键时返回一个大值）
+    double secondsSinceLastKey() const;
 
 private:
     static LRESULT CALLBACK hookProc(int nCode, WPARAM wp, LPARAM lp);
@@ -54,7 +56,7 @@ private:
 
     mutable std::mutex mu_;
     std::wstring typed_;
-    double last_key_time_ = 0.0;
+    double last_key_time_ = -1e9;
 };
 
 } // namespace wordlens::platform::win

@@ -59,6 +59,7 @@ public:
     bool isSystemDark() const override { return false; }
     void startInputMonitor(std::function<void(wchar_t)>, std::function<void()>,
                            std::function<void()>) override {}
+    double secondsSinceLastInput() const override { return idle_sec; }
     void quit() override {}
     std::unique_ptr<ICandidateProvider> createCandidateProvider() override {
         auto p = std::make_unique<FakeProvider>();
@@ -66,6 +67,7 @@ public:
         return p;
     }
     FakeProvider* provider_ = nullptr;
+    double idle_sec = 0.0; // 默认模拟「正在输入」
 };
 
 CandidateSnapshot snap(uint64_t rev, const std::wstring& comp,
@@ -117,12 +119,15 @@ void test_app_render_hold() {
     CHECK(view.frames.back().rows.size() == 1);
 
     // 连续 3 次读空才确认关闭：前两次保持显示，第三次清屏
+    // （前两次距最后按键 < 3s 保持显示；第三次已超过 3s 且空候选确认次数达标）
+    services.idle_sec = 1.0;
     for (uint64_t rev = 10; rev <= 11; ++rev) {
         services.provider_->snap_ = snap(rev, L"", {});
         runtime.tick();
         CHECK(view.frames.back().rows.size() == 1);
     }
     CHECK(view.frames.size() == 2);
+    services.idle_sec = 10.0;
     services.provider_->snap_ = snap(12, L"", {});
     runtime.tick();
     CHECK(view.frames.size() == 3);
@@ -144,4 +149,79 @@ void test_app_render_hold() {
     runtime.onHidePanel();
     runtime.applySettings(tmp);
     CHECK(!view.visible() && view.frames.size() == 6);
+}
+
+// 回归：Win 端输入停止 / 用户选词完成后翻译内容保留 3s，超过 3s 才清空；
+// 无输入事件超过 3s 时即使候选窗残留也不再展示翻译。
+void test_app_idle_clear_after_3s() {
+    const auto tmp = std::filesystem::temp_directory_path() / "wordlens_idle_clear_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+
+    FakeOverlay view;
+    FakeServices services;
+    UiSettings settings;
+    settings.initial_mode = Mode::Ime;
+    AppRuntime runtime(view, services, settings);
+    CHECK(runtime.init(tmp, tmp / "no_dict"));
+    for (int i = 0; i < 100 && !runtime.dictReady(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(runtime.dictReady());
+
+    // 1. 正在输入：展示翻译
+    services.idle_sec = 0.2;
+    services.provider_->snap_ = snap(1, L"ship", {L"船"});
+    runtime.tick();
+    CHECK(view.frames.back().rows.size() == 1);
+    CHECK(view.frames.back().composition == L"ship");
+    const size_t shown_frames = view.frames.size();
+
+    // 2. 选词完成（候选读空），但距最后一次按键不足 3s：保持上次翻译
+    services.idle_sec = 0.5;
+    for (uint64_t rev = 2; rev <= 6; ++rev) {
+        services.provider_->snap_ = snap(rev, L"", {});
+        runtime.tick();
+        CHECK(view.frames.size() == shown_frames);
+        CHECK(view.frames.back().rows.size() == 1);
+        CHECK(view.frames.back().composition == L"ship");
+    }
+
+    // 3. 距最后一次按键达到 3s：清空翻译与输入串
+    services.idle_sec = 3.0;
+    runtime.tick();
+    CHECK(view.frames.size() == shown_frames + 1);
+    CHECK(view.frames.back().rows.empty());
+    CHECK(view.frames.back().composition.empty());
+
+    // 4. 无输入事件 >= 3s：即使 UIA 仍读到旧候选，也不再展示翻译
+    services.idle_sec = 3.1;
+    services.provider_->snap_ = snap(10, L"ship", {L"船"});
+    runtime.tick();
+    CHECK(view.frames.back().rows.empty());
+
+    // 5. 模式二：字母流结束（定稿键清空）后同样保留 3s 再清空
+    runtime.onToggleMode();
+    CHECK(runtime.controller().mode() == Mode::Prefix);
+    services.idle_sec = 0.1;
+    for (wchar_t ch : std::wstring(L"ship")) runtime.onLetter(ch);
+    runtime.tick();
+    CHECK(view.frames.back().rows.size() == 1);
+    CHECK(view.frames.back().composition == L"ship");
+    const size_t prefix_frames = view.frames.size();
+
+    runtime.onClearLetters();
+    services.idle_sec = 1.0;
+    runtime.tick();
+    CHECK(view.frames.size() == prefix_frames);
+    CHECK(view.frames.back().composition == L"ship");
+
+    services.idle_sec = 3.1;
+    runtime.tick();
+    CHECK(view.frames.size() == prefix_frames + 1);
+    CHECK(view.frames.back().rows.empty());
+    CHECK(view.frames.back().composition.empty());
+
+    std::filesystem::remove_all(tmp, ec);
 }

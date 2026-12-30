@@ -76,6 +76,12 @@ void AppRuntime::reloadWordbook(const std::filesystem::path& data_dir) {
 void AppRuntime::applySettings(const std::filesystem::path& data_dir) {
     controller_.setEmptyHoldTicks(static_cast<size_t>(settings_.empty_hold_ticks));
     reloadWordbook(data_dir);
+    clearHeldRows();
+}
+
+void AppRuntime::clearHeldRows() {
+    current_rows_.clear();
+    current_composition_.clear();
     last_render_key_.clear();
     // 立即更新底栏，不等待下一次输入，也不额外消费候选快照。
     if (controller_.enabled() && !panel_hidden_ && view_.visible()) {
@@ -120,6 +126,7 @@ void AppRuntime::syncProvider() {
 
 void AppRuntime::onToggleEnabled() {
     const bool now = controller_.toggleEnabled();
+    clearHeldRows();
     services_.logDiag(now ? L"[app] F11 -> enabled" : L"[app] F11 -> disabled");
     if (now) {
         ensureDictionaryLoaded();
@@ -133,6 +140,7 @@ void AppRuntime::onToggleEnabled() {
 
 void AppRuntime::onToggleMode() {
     const Mode m = controller_.toggleMode();
+    clearHeldRows();
     services_.logDiag(m == Mode::Ime ? L"[app] F12 -> mode Ime" : L"[app] F12 -> mode Prefix");
     if (controller_.enabled()) onShowPanel();
     else {
@@ -145,13 +153,14 @@ void AppRuntime::onShowPanel() {
     services_.logDiag(L"[app] show panel");
     panel_hidden_ = false;
     view_.show();
-    last_render_key_.clear();
+    clearHeldRows();
 }
 
 void AppRuntime::onHidePanel() {
     services_.logDiag(L"[app] hide panel (top-right X)");
     panel_hidden_ = true;
     view_.hide();
+    clearHeldRows();
 }
 
 void AppRuntime::onCopyRow(size_t row_index) {
@@ -212,6 +221,17 @@ void AppRuntime::tick() {
         }
     }
 
+    // Win 端输入停止或选词完成后，翻译内容保留 3s；
+    // 距最后一次按键 >= 3s（无输入事件 = 已打完字）或选词后保持满 3s 即清空。
+    const double idle_sec = services_.secondsSinceLastInput();
+    if (idle_sec >= kIdleClearSeconds) {
+        rows.clear();
+        composition.clear();
+    } else if (rows.empty() && !current_rows_.empty()) {
+        rows = current_rows_;
+        composition = current_composition_;
+    }
+
     std::wstring key = (mode == Mode::Ime ? L"1|" : L"2|") + composition;
     for (const auto& r : rows) {
         key += L"\x1F" + r.source_text + L"\x1F" + r.gloss + L"\x1F" + r.tag;
@@ -219,10 +239,12 @@ void AppRuntime::tick() {
     if (key == last_render_key_) return;
     last_render_key_ = std::move(key);
     current_rows_ = std::move(rows);
-    current_composition_ = composition;
+    current_composition_ = std::move(composition);
     services_.logDiag(L"[app] render rows=" + std::to_wstring(current_rows_.size()) +
-                      L" comp=" + composition + (mode == Mode::Ime ? L" (Ime)" : L" (Prefix)"));
-    view_.render(current_rows_, composition, mode, settings_, services_.isSystemDark());
+                      L" comp=" + current_composition_ +
+                      (mode == Mode::Ime ? L" (Ime)" : L" (Prefix)"));
+    view_.render(current_rows_, current_composition_, mode, settings_,
+                 services_.isSystemDark());
 }
 
 } // namespace wordlens::app

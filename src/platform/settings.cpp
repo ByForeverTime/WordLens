@@ -157,6 +157,7 @@ bool loadSettings(const std::filesystem::path& path, UiSettings& out) {
     std::ifstream in(path);
     if (!in) return false;
     std::string line;
+    bool has_opacity = false;
     while (std::getline(in, line)) {
         if (line.empty() || line[0] == '#' || line[0] == ';') continue;
         const size_t eq = line.find('=');
@@ -176,8 +177,12 @@ bool loadSettings(const std::filesystem::path& path, UiSettings& out) {
                 out.en_ratio = std::clamp(std::stod(v), 0.7, 1.3);
             } else if (k == "show_numbers") {
                 out.show_numbers = (v == "1" || lower(v) == "true");
-            } else if (k == "transparent") {
-                out.transparent = (v == "1" || lower(v) == "true");
+            } else if (k == "opacity") {
+                out.opacity = parseIntClamped(v, 50, 100, out.opacity);
+                has_opacity = true;
+            } else if (k == "transparent" && !has_opacity) {
+                // 兼容旧版布尔半透明开关：未配置 opacity 时映射为旧的固定值 86%
+                out.opacity = (v == "1" || lower(v) == "true") ? 86 : 100;
             } else if (k == "click_to_copy") {
                 out.click_to_copy = (v == "1" || lower(v) == "true");
             } else if (k == "auto_start") {
@@ -234,7 +239,7 @@ bool saveSettings(const std::filesystem::path& path, const UiSettings& s) {
     out << "zh_font_pt=" << s.zh_font_pt << "\n";
     out << "en_ratio=" << s.en_ratio << "\n";
     out << "show_numbers=" << (s.show_numbers ? 1 : 0) << "\n";
-    out << "transparent=" << (s.transparent ? 1 : 0) << "\n";
+    out << "opacity=" << std::clamp(s.opacity, 50, 100) << "\n";
     out << "click_to_copy=" << (s.click_to_copy ? 1 : 0) << "\n";
     out << "auto_start=" << (s.auto_start ? 1 : 0) << "\n";
     out << "enable_log=" << (s.enable_log ? 1 : 0) << "\n";

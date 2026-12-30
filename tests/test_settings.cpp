@@ -70,6 +70,7 @@ void test_settings_and_wordbook_template() {
     CHECK(loaded.log_level == 2 && loaded.log_max_kb == 512);
     CHECK(loaded.click_to_copy);
     CHECK(!loaded.auto_start);
+    CHECK(loaded.opacity == 100);
 
     for (int i = 0; i < 12; ++i) {
         UiSettings input, actual;
@@ -99,6 +100,7 @@ void test_settings_and_wordbook_template() {
     custom.max_rows = 8;
     custom.click_to_copy = false;
     custom.auto_start = true;
+    custom.opacity = 65;
     CHECK(saveSettings(ini, custom));
     UiSettings back;
     CHECK(loadSettings(ini, back));
@@ -114,17 +116,43 @@ void test_settings_and_wordbook_template() {
     CHECK(back.panel_width == 520 && back.max_rows == 8);
     CHECK(!back.click_to_copy);
     CHECK(back.auto_start);
+    CHECK(back.opacity == 65);
 
     // 4. 兼容旧配置（仅 "f11" / "f12"）与越界值钳制
     {
         std::ofstream legacy(ini, std::ios::binary | std::ios::trunc);
-        legacy << "toggle_key=f11\nmode_key=f12\ntick_interval_ms=5\nempty_hold_ticks=99\n";
+        legacy << "toggle_key=f11\nmode_key=f12\ntick_interval_ms=5\nempty_hold_ticks=99\n"
+               << "transparent=1\n";
     }
     UiSettings compat;
     CHECK(loadSettings(ini, compat));
     CHECK(compat.toggle_key.key == KeyCode::F11 && !compat.toggle_key.ctrl);
     CHECK(compat.mode_key.key == KeyCode::F12 && !compat.mode_key.alt);
     CHECK(compat.tick_interval_ms == 30 && compat.empty_hold_ticks == 10);
+    CHECK(compat.opacity == 86); // 旧版 transparent=1 映射为半透明 86%
+
+    // 5. 不透明度 50–100 边界与旧配置兼容优先级
+    {
+        std::ofstream edge(ini, std::ios::binary | std::ios::trunc);
+        edge << "opacity=20\n";
+    }
+    UiSettings low;
+    CHECK(loadSettings(ini, low));
+    CHECK(low.opacity == 50);
+    {
+        std::ofstream edge(ini, std::ios::binary | std::ios::trunc);
+        edge << "opacity=150\n";
+    }
+    UiSettings high;
+    CHECK(loadSettings(ini, high));
+    CHECK(high.opacity == 100);
+    {
+        std::ofstream edge(ini, std::ios::binary | std::ios::trunc);
+        edge << "opacity=70\ntransparent=1\n";
+    }
+    UiSettings both;
+    CHECK(loadSettings(ini, both));
+    CHECK(both.opacity == 70); // 新键优先于旧布尔键
 
     std::filesystem::remove_all(kTmp, ec);
 }

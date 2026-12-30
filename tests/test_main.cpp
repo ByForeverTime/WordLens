@@ -7,6 +7,7 @@ void test_wordbook();
 void test_ui_stability();
 void test_empty_read_hold();
 void test_app_render_hold();
+void test_app_idle_clear_after_3s();
 void test_log();
 void test_settings_and_wordbook_template();
 
@@ -22,6 +23,7 @@ int main() {
     test_ui_stability();
     test_empty_read_hold();
     test_app_render_hold();
+    test_app_idle_clear_after_3s();
     test_log();
     test_settings_and_wordbook_template();
 

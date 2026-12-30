@@ -56,6 +56,7 @@ private:
     void ensureDictionaryLoaded();
     void loadDictionaryAsync(const std::filesystem::path& dict_dir);
     void reloadWordbook(const std::filesystem::path& data_dir);
+    void clearHeldRows();
 
     platform::IOverlayView& view_;
     platform::IPlatformServices& services_;
@@ -79,6 +80,8 @@ private:
     std::vector<DisplayRow> current_rows_;
     std::wstring current_composition_;
     std::wstring last_render_key_;
+    // 输入停止 / 用户选词完成后，翻译内容保留 3s 再清空
+    static constexpr double kIdleClearSeconds = 3.0;
 };
 
 } // namespace wordlens::app

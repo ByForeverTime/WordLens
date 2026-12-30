@@ -68,6 +68,8 @@ if ($dlg -eq [IntPtr]::Zero) { Write-Host "[settings_smoke] settings dialog not 
 
 $tab = [WLSettingsSmoke]::GetDlgItem($dlg, 1000)
 $children0 = [WLSettingsSmoke]::CountChildren($dlg)
+$opacityTrack = [WLSettingsSmoke]::GetDlgItem($dlg, 1007)
+$opacityOk = ($opacityTrack -ne [IntPtr]::Zero)
 if ($tab -eq [IntPtr]::Zero) { Write-Host "[settings_smoke] tab control not found"; exit 1 }
 
 # Real tab clicks generate TCN_SELCHANGE (TCM_SETCURSEL alone does not).
@@ -100,11 +102,11 @@ $ini = Join-Path $dataDir "settings.json"
 $wb = Join-Path $dataDir "user_wordbook.tsv"
 $iniText = if (Test-Path $ini) { Get-Content $ini -Raw -Encoding UTF8 } else { "" }
 $keys = @("enable_log=", "log_path=", "log_level=", "log_max_kb=", "wordbook_path=",
-          "toggle_key=", "mode_key=", "click_to_copy=", "tick_interval_ms=",
+          "toggle_key=", "mode_key=", "click_to_copy=", "opacity=", "tick_interval_ms=",
           "uia_poll_ms=", "uia_idle_ms=", "empty_hold_ticks=", "gloss_limit=")
 $missing = @($keys | Where-Object { $iniText -notmatch [regex]::Escape($_) })
 $wbText = if (Test-Path $wb) { Get-Content $wb -Raw -Encoding UTF8 } else { "" }
 $templateOk = ($wbText.Contains("#zh2en") -and $wbText.Contains("#en2zh"))
 
-Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) wordbook_template=$templateOk"
-if (-not $tabSwitchOk -or -not $staysOpen -or -not $closed -or $missing.Count -gt 0 -or -not $templateOk) { exit 1 }
+Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) opacity_track=$opacityOk wordbook_template=$templateOk"
+if (-not $tabSwitchOk -or -not $staysOpen -or -not $closed -or $missing.Count -gt 0 -or -not $opacityOk -or -not $templateOk) { exit 1 }

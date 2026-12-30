@@ -48,7 +48,7 @@ struct UiSettings {
     int zh_font_pt = 15;       // 14 / 15 / 17
     double en_ratio = 0.9;     // 0.8 / 0.9 / 1.0 / 1.15
     bool show_numbers = true;
-    bool transparent = false;
+    int opacity = 100;         // 面板不透明度 50–100（50%=半透明，100%=不透明）
     bool click_to_copy = true; // 点击候选行复制释义
     bool auto_start = false;   // 开机自启动（Win: HKCU Run）
     bool enable_log = false;   // 诊断日志默认关闭
@@ -129,6 +129,8 @@ public:
     virtual void startInputMonitor(std::function<void(wchar_t)> on_letter,
                                    std::function<void()> on_backspace,
                                    std::function<void()> on_clear) = 0;
+    // 距最后一次键盘输入的秒数；无输入或平台不支持时返回较大值
+    virtual double secondsSinceLastInput() const { return 1e9; }
     virtual void quit() = 0;
 };
 

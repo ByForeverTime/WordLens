@@ -70,6 +70,11 @@ bool ImeMonitor::stale(double seconds) const {
     return !typed_.empty() && (nowSeconds() - last_key_time_) > seconds;
 }
 
+double ImeMonitor::secondsSinceLastKey() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return nowSeconds() - last_key_time_;
+}
+
 void ImeMonitor::clear() {
     std::lock_guard<std::mutex> lk(mu_);
     typed_.clear();

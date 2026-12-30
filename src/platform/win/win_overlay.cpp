@@ -126,7 +126,7 @@ void WinOverlay::render(const std::vector<DisplayRow>& rows,
                        std::to_wstring(static_cast<int>(settings.en_ratio * 100)) + L"|" +
                        (settings.layout == LayoutMode::DoubleLine ? L"2" : L"1") + L"|" +
                        (settings.show_numbers ? L"1" : L"0") + L"|" +
-                       (settings.transparent ? L"1" : L"0") + L"|" +
+                       std::to_wstring(std::clamp(settings.opacity, 50, 100)) + L"|" +
                        std::to_wstring(settings.panel_width) + L"|" +
                        formatHotkey(settings.toggle_key) + L"|" +
                        formatHotkey(settings.mode_key);
@@ -339,8 +339,10 @@ void WinOverlay::paint() {
     POINT pt{x_, y_};
     SIZE sz{w_, h_};
     POINT src{0, 0};
-    BLENDFUNCTION blend{AC_SRC_OVER, 0,
-                        static_cast<BYTE>(settings_.transparent ? 220 : 255), AC_SRC_ALPHA};
+    // 50%=128/255 半透明，100%=255/255 不透明；alpha>0 保证分层窗口仍可点击/拖动
+    const BYTE alpha = static_cast<BYTE>(
+        std::lround(std::clamp(settings_.opacity, 50, 100) * 255.0 / 100.0));
+    BLENDFUNCTION blend{AC_SRC_OVER, 0, alpha, AC_SRC_ALPHA};
     UpdateLayeredWindow(hwnd_, screen, &pt, &sz, mem, &src, 0, &blend, ULW_ALPHA);
 
     SelectObject(mem, old);

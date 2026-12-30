@@ -115,6 +115,11 @@ int getInt(HWND ctrl, int def, int lo, int hi) {
     }
 }
 
+void updateOpacityLabel(HWND track, HWND label) {
+    const int pos = static_cast<int>(SendMessageW(track, TBM_GETPOS, 0, 0));
+    setText(label, std::to_wstring(std::clamp(pos, 50, 100)) + L"%");
+}
+
 KeyCode parseKeyName(const std::wstring& s) {
     std::wstring t;
     for (wchar_t c : s) {
@@ -171,6 +176,11 @@ void SettingsDialog::show(HWND owner) {
         SetForegroundWindow(hwnd_);
         return;
     }
+    INITCOMMONCONTROLSEX icex{};
+    icex.dwSize = sizeof(icex);
+    icex.dwICC = ICC_BAR_CLASSES | ICC_TAB_CLASSES; // 不透明度滑块 + 页签
+    InitCommonControlsEx(&icex);
+
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = &SettingsDialog::wndProc;
@@ -258,7 +268,14 @@ void SettingsDialog::buildUi(HWND owner) {
     addToTab(0, combo_ratio_ = addCombo(hwnd_, kRatio, 116, 178, 156,
                                         {L"0.8×", L"0.9×", L"1.0×", L"1.15×"}));
     addToTab(0, chk_numbers_ = addCheck(hwnd_, kNumbers, L"显示候选编号", 36, 212));
-    addToTab(0, chk_transparent_ = addCheck(hwnd_, kTransparent, L"半透明面板", 36, 236));
+    label(0, L"不透明度", 36, 236, 76);
+    addToTab(0, track_opacity_ = CreateWindowW(
+        TRACKBAR_CLASSW, nullptr, WS_CHILD | WS_VISIBLE | TBS_HORZ | TBS_NOTICKS,
+        116, 230, 108, 26, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kTransparent)),
+        hinst(), nullptr));
+    SendMessageW(track_opacity_, TBM_SETRANGE, TRUE, MAKELPARAM(50, 100));
+    SendMessageW(track_opacity_, TBM_SETPAGESIZE, 0, 5);
+    addToTab(0, lbl_opacity_ = addLabel(hwnd_, L"100%", 230, 236, 44));
 
     group(0, L"全局热键（可加 Ctrl / Alt / Shift 修饰键）", 296, 44, 268, 214);
     label(0, L"总开关", 308, 74, 64);
@@ -373,7 +390,9 @@ void SettingsDialog::loadControls() {
     SendMessageW(combo_initial_mode_, CB_SETCURSEL,
                  settings_.initial_mode == Mode::Prefix ? 1 : 0, 0);
     setCheck(chk_numbers_, settings_.show_numbers);
-    setCheck(chk_transparent_, settings_.transparent);
+    SendMessageW(track_opacity_, TBM_SETPOS, TRUE,
+                 std::clamp(settings_.opacity, 50, 100));
+    updateOpacityLabel(track_opacity_, lbl_opacity_);
     setCheck(chk_click_copy_, settings_.click_to_copy);
     setCheck(chk_auto_start_, settings_.auto_start);
 
@@ -417,7 +436,8 @@ void SettingsDialog::apply() {
                            ? Mode::Prefix : Mode::Ime;
 
     settings_.show_numbers = getCheck(chk_numbers_);
-    settings_.transparent = getCheck(chk_transparent_);
+    settings_.opacity = std::clamp(
+        static_cast<int>(SendMessageW(track_opacity_, TBM_GETPOS, 0, 0)), 50, 100);
     settings_.click_to_copy = getCheck(chk_click_copy_);
     settings_.auto_start = getCheck(chk_auto_start_);
 
@@ -530,6 +550,10 @@ LRESULT CALLBACK SettingsDialog::wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             self->showTab(static_cast<int>(SendMessageW(self->tab_, TCM_GETCURSEL, 0, 0)));
             return 0;
         }
+    }
+    if (msg == WM_HSCROLL && self && reinterpret_cast<HWND>(lp) == self->track_opacity_) {
+        updateOpacityLabel(self->track_opacity_, self->lbl_opacity_);
+        return 0;
     }
     if (msg == WM_COMMAND && self) {
         const int id = LOWORD(wp);
