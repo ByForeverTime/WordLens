@@ -46,6 +46,19 @@ bool getChildren(IUIAutomation* uia, IUIAutomationElement* node,
     return SUCCEEDED(node->FindAll(TreeScope_Children, cond.get(), out));
 }
 
+// 候选窗关闭后 UIA 树里可能仍残留隐藏的 IME 容器，必须过滤掉不可见元素，
+// 否则会把「已选完/已取消」误判为「仍在选词」，导致翻译永不清屏。
+bool isLivePanel(IUIAutomationElement* el) {
+    if (!el) return false;
+    BOOL offscreen = FALSE;
+    if (FAILED(el->get_CurrentIsOffscreen(&offscreen)) || offscreen) return false;
+    UIA_HWND hwnd = nullptr;
+    if (SUCCEEDED(el->get_CurrentNativeWindowHandle(&hwnd)) && hwnd) {
+        if (!IsWindowVisible(reinterpret_cast<HWND>(hwnd))) return false;
+    }
+    return true;
+}
+
 bool isCandidateContainer(CONTROLTYPEID ct, const std::wstring& name,
                           const std::wstring& id, bool exact_only = false) {
     if (exact_only) return id == L"IME_Candidate_Window";
@@ -77,6 +90,7 @@ bool findPanelRaw(IUIAutomation* uia, IUIAutomationElement* node, int depth,
         const std::wstring n = bstrToWide(name), aid = bstrToWide(id);
         if (name) SysFreeString(name);
         if (id) SysFreeString(id);
+        if (!isLivePanel(child.get())) continue;
         if (isCandidateContainer(ct, n, aid, exact_only)) {
             *out = child.detach();
             return true;
@@ -122,8 +136,10 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out,
     out.clear();
     // 命中缓存的候选面板时只读其子树，避免每 120ms 全量遍历 UIA 根树造成卡顿
     if (cached_panel) {
-        collectListItems(uia, cached_panel.get(), 0, out);
-        if (!out.empty()) return true;
+        if (isLivePanel(cached_panel.get())) {
+            collectListItems(uia, cached_panel.get(), 0, out);
+            if (!out.empty()) return true;
+        }
         cached_panel = nullptr;
     }
     ComPtr<IUIAutomationElement> root;
@@ -244,61 +260,88 @@ void MsPinyinProvider::loop() {
             cached_panel = nullptr;
             continue;
         }
+
         const bool active = monitor_.active(3.0);
-        if (active || had_items) {
-            std::vector<std::wstring> items;
-            bool ok = false;
-            for (int attempt = 0; running_.load() && attempt < 3 && (!ok || items.empty()); ++attempt) {
-                if (attempt > 0 && WaitForSingleObject(stop_event_, 60) == WAIT_OBJECT_0) break;
-                try { ok = readMspyCandidates(uia.get(), items, cached_panel); } catch (...) { ok = false; }
-            }
-            if (!running_.load()) continue;
+        const bool has_typed = !monitor_.typed().empty();
+        const uint64_t epoch = monitor_.clearEpoch();
+        const bool session_ended = epoch != last_clear_epoch_;
+        last_clear_epoch_ = epoch;
 
-            // 用户按空格/回车/Esc/数字选词 = 确定性结束；UIA 读空 = 可能只是瞬时重建
-            const uint64_t epoch = monitor_.clearEpoch();
-            const bool session_ended = epoch != last_clear_epoch_;
-            last_clear_epoch_ = epoch;
-
-            if (!session_ended && ok && !items.empty()) {
-                if (!had_items) {
-                    log(L"[provider] candidates visible n=" + std::to_wstring(items.size()));
-                    setCandidateOpen(true);
-                }
-                empty_gate_.onItemsRead();
-                had_items = true;
-                std::lock_guard<std::mutex> lk(mu_);
-                CandidateSnapshot s;
-                s.revision = ++revision_;
-                s.ime_id = L"ms-pinyin";
-                s.composition = monitor_.typed();
-                s.candidates = std::move(items);
-                latest_ = std::move(s);
-            } else {
-                const bool confirmed = session_ended || empty_gate_.onEmptyRead();
-                if (confirmed) {
-                    log(L"[provider] candidate session closed (session_ended=" +
-                        std::wstring(session_ended ? L"1" : L"0") + L")");
-                    had_items = false;
-                    cached_panel = nullptr;
-                    setCandidateOpen(false);
-                    monitor_.clear();
-                    last_clear_epoch_ = monitor_.clearEpoch();
-                    empty_gate_.reset();
-                    publishEmpty();
-                } else {
-                    // 瞬时读空：保持上一帧快照，防止候选窗重建时翻译被刷掉
-                    log(L"[provider] transient UIA empty (streak=" +
-                        std::to_wstring(empty_gate_.streak()) + L")");
-                }
+        // 确定性结束：定稿键（空格/回车/Esc/数字）或退格删空组字串。
+        // 立即关闭候选窗状态并清空快照，避免残留候选窗/UIA 缓存把已结束的会话
+        // 误判为「仍在选词」，导致翻译永不清屏。
+        if (session_ended || !has_typed) {
+            if (had_items || session_->candidate_open.load()) {
+                log(L"[provider] candidate session closed (session_ended=" +
+                    std::wstring(session_ended ? L"1" : L"0") + L")");
+                had_items = false;
+                cached_panel = nullptr;
+                setCandidateOpen(false);
+                monitor_.clear();
+                last_clear_epoch_ = monitor_.clearEpoch();
+                empty_gate_.reset();
+                publishEmpty();
             }
-            const DWORD wait_ms = static_cast<DWORD>(std::max(30, active
-                ? timing_->active_ms.load() : timing_->idle_ms.load()));
+            const DWORD wait_ms = static_cast<DWORD>(std::max(30, timing_->idle_ms.load()));
             if (WaitForSingleObject(stop_event_, wait_ms) == WAIT_OBJECT_0) continue;
-        } else {
+            continue;
+        }
+
+        if (!active && !had_items) {
             if (monitor_.stale(1.5)) monitor_.clear();
             const DWORD wait_ms = static_cast<DWORD>(std::max(30, timing_->idle_ms.load()));
             if (WaitForSingleObject(stop_event_, wait_ms) == WAIT_OBJECT_0) continue;
+            continue;
         }
+
+        std::vector<std::wstring> items;
+        bool ok = false;
+        for (int attempt = 0; running_.load() && attempt < 3 && (!ok || items.empty()); ++attempt) {
+            if (attempt > 0 && WaitForSingleObject(stop_event_, 60) == WAIT_OBJECT_0) break;
+            try { ok = readMspyCandidates(uia.get(), items, cached_panel); } catch (...) { ok = false; }
+        }
+        if (!running_.load()) continue;
+
+        // UIA 读取期间用户可能已经定稿或删空，复核后再决定是否保持候选窗状态。
+        const uint64_t epoch2 = monitor_.clearEpoch();
+        const bool still_composing = (epoch2 == last_clear_epoch_) && !monitor_.typed().empty();
+        last_clear_epoch_ = epoch2;
+
+        if (still_composing && ok && !items.empty()) {
+            if (!had_items) {
+                log(L"[provider] candidates visible n=" + std::to_wstring(items.size()));
+                setCandidateOpen(true);
+            }
+            empty_gate_.onItemsRead();
+            had_items = true;
+            std::lock_guard<std::mutex> lk(mu_);
+            CandidateSnapshot s;
+            s.revision = ++revision_;
+            s.ime_id = L"ms-pinyin";
+            s.composition = monitor_.typed();
+            s.candidates = std::move(items);
+            latest_ = std::move(s);
+        } else {
+            const bool confirmed = !still_composing || empty_gate_.onEmptyRead();
+            if (confirmed) {
+                log(L"[provider] candidate session closed (session_ended=" +
+                    std::wstring(!still_composing ? L"1" : L"0") + L")");
+                had_items = false;
+                cached_panel = nullptr;
+                setCandidateOpen(false);
+                if (still_composing) monitor_.clear();
+                last_clear_epoch_ = monitor_.clearEpoch();
+                empty_gate_.reset();
+                publishEmpty();
+            } else {
+                // 瞬时读空：保持上一帧快照与候选窗状态，防止候选窗重建时翻译被刷掉
+                log(L"[provider] transient UIA empty (streak=" +
+                    std::to_wstring(empty_gate_.streak()) + L")");
+            }
+        }
+        const DWORD wait_ms = static_cast<DWORD>(std::max(30, active
+            ? timing_->active_ms.load() : timing_->idle_ms.load()));
+        if (WaitForSingleObject(stop_event_, wait_ms) == WAIT_OBJECT_0) continue;
     }
     CoUninitialize();
 }

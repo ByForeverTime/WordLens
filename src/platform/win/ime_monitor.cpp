@@ -119,7 +119,12 @@ LRESULT CALLBACK ImeMonitor::hookProc(int nCode, WPARAM wp, LPARAM lp) {
             if (mode == 2 && self->on_letter_) self->on_letter_(ch);
             self->last_key_time_ = nowSeconds();
         } else if (vk == VK_BACK) {
-            if (!self->typed_.empty()) self->typed_.pop_back();
+            if (!self->typed_.empty()) {
+                self->typed_.pop_back();
+                // 退格把组字串删空 = 用户取消本次输入法组字，候选窗将关闭；
+                // 递增 clear_epoch 让 Provider 立即结束会话，按 idle_clear_ms 清屏。
+                if (self->typed_.empty()) self->clear_epoch_.fetch_add(1);
+            }
             if (mode == 2 && self->on_backspace_) self->on_backspace_();
             self->last_key_time_ = nowSeconds();
         } else if (vk == VK_SPACE || vk == VK_RETURN || vk == VK_ESCAPE ||
