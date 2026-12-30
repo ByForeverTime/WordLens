@@ -125,7 +125,6 @@ void WinOverlay::render(const std::vector<DisplayRow>& rows,
                        std::to_wstring(settings.zh_font_pt) + L"|" +
                        std::to_wstring(static_cast<int>(settings.en_ratio * 100)) + L"|" +
                        (settings.layout == LayoutMode::DoubleLine ? L"2" : L"1") + L"|" +
-                       (settings.show_numbers ? L"1" : L"0") + L"|" +
                        std::to_wstring(std::clamp(settings.opacity, 50, 100)) + L"|" +
                        std::to_wstring(settings.panel_width) + L"|" +
                        formatHotkey(settings.toggle_key) + L"|" +
@@ -153,7 +152,6 @@ void WinOverlay::paint() {
     const int bar_h = 30 * s;
     const int footer_h = 24 * s;
     const int row_h = (settings_.layout == LayoutMode::DoubleLine ? 54 : 34) * s;
-    const int num_w = settings_.show_numbers ? 22 * s : 0;
     const int row_count = rows_.empty() ? 1 : std::min(static_cast<int>(rows_.size()), 7);
     w_ = settings_.panel_width * s;
     h_ = bar_h + row_count * row_h + footer_h + 8 * s;
@@ -252,14 +250,6 @@ void WinOverlay::paint() {
         }
         const auto& row = rows_[i];
         int x = pad;
-        if (settings_.show_numbers) {
-            SetTextColor(mem, toColor(pal.sub));
-            SelectObject(mem, font_en_);
-            const std::wstring num = std::to_wstring(i + 1);
-            DrawTextW(mem, num.c_str(), -1, &RECT{x, y, x + num_w, y + row_h},
-                      DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-            x += num_w;
-        }
         SetTextColor(mem, toColor(pal.zh));
         SelectObject(mem, font_zh_);
         if (settings_.layout == LayoutMode::DoubleLine) {
@@ -280,7 +270,7 @@ void WinOverlay::paint() {
                 DrawTextW(mem, rr.source_text.c_str(), -1, &tmp, DT_CALCRECT | DT_SINGLELINE);
                 zh_w = std::max(zh_w, static_cast<int>(tmp.right - tmp.left) + 8 * s);
             }
-            zh_w = std::min(zh_w, (w_ - pad * 2 - num_w) / 2);
+            zh_w = std::min(zh_w, (w_ - pad * 2) / 2);
             DrawTextW(mem, row.source_text.c_str(), -1,
                       &RECT{x, y, x + zh_w, y + row_h},
                       DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);

@@ -22,8 +22,15 @@ public:
         std::atomic<int> active_ms{120};
         std::atomic<int> idle_ms{300};
     };
+    // 候选窗生命周期状态：由 UIA 零注入读取，供 AppRuntime 判断
+    // 「用户是否仍在选词」以及「选词完成时刻」。
+    struct ImeSessionState {
+        std::atomic<bool> candidate_open{false};
+        std::atomic<unsigned long long> last_close_ms{0}; // GetTickCount64()
+    };
     explicit MsPinyinProvider(ImeMonitor& monitor, LogFn logger = nullptr,
-                              std::shared_ptr<TimingConfig> timing = nullptr);
+                              std::shared_ptr<TimingConfig> timing = nullptr,
+                              std::shared_ptr<ImeSessionState> session = nullptr);
     ~MsPinyinProvider() override;
 
     ProviderInfo info() const override;
@@ -41,6 +48,7 @@ private:
     std::atomic<bool> running_{false};
     LogFn logger_;
     std::shared_ptr<TimingConfig> timing_;
+    std::shared_ptr<ImeSessionState> session_;
     uint64_t revision_ = 0;
     uint64_t last_clear_epoch_ = 0;
     EmptyReadGate empty_gate_{4};
@@ -50,6 +58,7 @@ private:
 
     void log(const std::wstring& msg) const;
     void publishEmpty();
+    void setCandidateOpen(bool open);
 };
 
 } // namespace wordlens::platform::win

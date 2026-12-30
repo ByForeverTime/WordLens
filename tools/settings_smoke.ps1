@@ -90,6 +90,7 @@ $opacityVal = 0
 $opacityOk = ($opacityEdit -ne [IntPtr]::Zero -and $clsBuf.ToString() -eq "Edit" -and
               [int]::TryParse($valBuf.ToString(), [ref]$opacityVal) -and
               $opacityVal -ge 50 -and $opacityVal -le 100)
+$numbersGone = ([WLSettingsSmoke]::GetDlgItem($dlg, 1006) -eq [IntPtr]::Zero)
 if ($tab -eq [IntPtr]::Zero) { Write-Host "[settings_smoke] tab control not found"; exit 1 }
 
 # Real tab clicks generate TCN_SELCHANGE (TCM_SETCURSEL alone does not).
@@ -128,5 +129,5 @@ $missing = @($keys | Where-Object { $iniText -notmatch [regex]::Escape($_) })
 $wbText = if (Test-Path $wb) { Get-Content $wb -Raw -Encoding UTF8 } else { "" }
 $templateOk = ($wbText.Contains("#zh2en") -and $wbText.Contains("#en2zh"))
 
-Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) opacity_edit=$opacityOk($opacityVal) wordbook_template=$templateOk"
-if (-not $tabSwitchOk -or -not $staysOpen -or -not $closed -or $missing.Count -gt 0 -or -not $opacityOk -or -not $templateOk) { exit 1 }
+Write-Host "[settings_smoke] children=$children0 tab_switch=$tabSwitchOk save_stays_open=$staysOpen closed=$closed missing_keys=$($missing.Count) opacity_edit=$opacityOk($opacityVal) numbers_removed=$numbersGone wordbook_template=$templateOk"
+if (-not $tabSwitchOk -or -not $staysOpen -or -not $closed -or $missing.Count -gt 0 -or -not $opacityOk -or -not $numbersGone -or -not $templateOk) { exit 1 }

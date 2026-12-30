@@ -175,8 +175,6 @@ bool loadSettings(const std::filesystem::path& path, UiSettings& out) {
                 out.zh_font_pt = parseIntClamped(v, 12, 22, out.zh_font_pt);
             } else if (k == "en_ratio") {
                 out.en_ratio = std::clamp(std::stod(v), 0.7, 1.3);
-            } else if (k == "show_numbers") {
-                out.show_numbers = (v == "1" || lower(v) == "true");
             } else if (k == "opacity") {
                 out.opacity = parseIntClamped(v, 50, 100, out.opacity);
                 has_opacity = true;
@@ -240,7 +238,6 @@ bool saveSettings(const std::filesystem::path& path, const UiSettings& s) {
     out << "layout=" << (s.layout == LayoutMode::DoubleLine ? "double" : "single") << "\n";
     out << "zh_font_pt=" << s.zh_font_pt << "\n";
     out << "en_ratio=" << s.en_ratio << "\n";
-    out << "show_numbers=" << (s.show_numbers ? 1 : 0) << "\n";
     out << "opacity=" << std::clamp(s.opacity, 50, 100) << "\n";
     out << "click_to_copy=" << (s.click_to_copy ? 1 : 0) << "\n";
     out << "auto_start=" << (s.auto_start ? 1 : 0) << "\n";

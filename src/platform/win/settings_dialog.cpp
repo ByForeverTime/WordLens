@@ -19,7 +19,7 @@ const wchar_t* kClassName = L"WordLensSettingsWnd";
 
 constexpr int kTab = 1000;
 constexpr int kTheme = 1001, kLayout = 1002, kFont = 1003, kRatio = 1004;
-constexpr int kInitialMode = 1005, kNumbers = 1006, kTransparent = 1007;
+constexpr int kInitialMode = 1005, kTransparent = 1007;
 constexpr int kClickCopy = 1008;
 constexpr int kToggleCtrl = 1009, kToggleAlt = 1010, kToggleShift = 1011, kToggleKey = 1012;
 constexpr int kModeCtrl = 1013, kModeAlt = 1014, kModeShift = 1015, kModeKey = 1016;
@@ -262,10 +262,9 @@ void SettingsDialog::buildUi(HWND owner) {
     label(0, L"英文字号", 36, 180, 76);
     addToTab(0, combo_ratio_ = addCombo(hwnd_, kRatio, 116, 178, 156,
                                         {L"0.8×", L"0.9×", L"1.0×", L"1.15×"}));
-    addToTab(0, chk_numbers_ = addCheck(hwnd_, kNumbers, L"显示候选编号", 36, 212));
-    label(0, L"不透明度", 36, 238, 76);
-    addToTab(0, edit_opacity_ = addEdit(hwnd_, kTransparent, 116, 238, 80));
-    label(0, L"%（50–100）", 204, 238, 100);
+    label(0, L"不透明度", 36, 212, 76);
+    addToTab(0, edit_opacity_ = addEdit(hwnd_, kTransparent, 116, 212, 80));
+    label(0, L"%（50–100）", 204, 212, 100);
 
     group(0, L"全局热键（可加 Ctrl / Alt / Shift 修饰键）", 296, 44, 268, 220);
     label(0, L"总开关", 308, 74, 64);
@@ -383,7 +382,6 @@ void SettingsDialog::loadControls() {
     SendMessageW(combo_ratio_, CB_SETCURSEL, ri, 0);
     SendMessageW(combo_initial_mode_, CB_SETCURSEL,
                  settings_.initial_mode == Mode::Prefix ? 1 : 0, 0);
-    setCheck(chk_numbers_, settings_.show_numbers);
     setText(edit_opacity_, std::to_wstring(std::clamp(settings_.opacity, 50, 100)));
     setCheck(chk_click_copy_, settings_.click_to_copy);
     setCheck(chk_auto_start_, settings_.auto_start);
@@ -428,7 +426,6 @@ void SettingsDialog::apply() {
     settings_.initial_mode = SendMessageW(combo_initial_mode_, CB_GETCURSEL, 0, 0) == 1
                            ? Mode::Prefix : Mode::Ime;
 
-    settings_.show_numbers = getCheck(chk_numbers_);
     settings_.opacity = getInt(edit_opacity_, settings_.opacity, 50, 100);
     settings_.click_to_copy = getCheck(chk_click_copy_);
     settings_.auto_start = getCheck(chk_auto_start_);

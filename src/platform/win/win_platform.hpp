@@ -45,7 +45,8 @@ public:
     void startInputMonitor(std::function<void(wchar_t)> on_letter,
                            std::function<void()> on_backspace,
                            std::function<void()> on_clear) override;
-    double secondsSinceLastInput() const override { return monitor_.secondsSinceLastKey(); }
+    double secondsSinceLastInput() const override;
+    bool imeComposing() const override { return ime_session_->candidate_open.load(); }
     void quit() override;
 
     ImeMonitor& monitor() noexcept { return monitor_; }
@@ -68,6 +69,8 @@ private:
     std::atomic<bool> hotkey_ok_[2]{};
     std::shared_ptr<MsPinyinProvider::TimingConfig> timing_ =
         std::make_shared<MsPinyinProvider::TimingConfig>();
+    std::shared_ptr<MsPinyinProvider::ImeSessionState> ime_session_ =
+        std::make_shared<MsPinyinProvider::ImeSessionState>();
 };
 
 } // namespace wordlens::platform::win

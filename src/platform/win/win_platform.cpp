@@ -219,7 +219,18 @@ void WinPlatform::setProviderTiming(int active_ms, int idle_ms) {
 
 std::unique_ptr<ICandidateProvider> WinPlatform::createCandidateProvider() {
     return std::make_unique<MsPinyinProvider>(
-        monitor_, [this](const std::wstring& msg) { logDiag(msg); }, timing_);
+        monitor_, [this](const std::wstring& msg) { logDiag(msg); },
+        timing_, ime_session_);
+}
+
+double WinPlatform::secondsSinceLastInput() const {
+    const double since_key = monitor_.secondsSinceLastKey();
+    const unsigned long long closed_ms = ime_session_->last_close_ms.load();
+    if (!closed_ms) return since_key;
+    const double since_close = static_cast<double>(GetTickCount64() - closed_ms) / 1000.0;
+    // 选词完成可能比最后一次按键晚（如鼠标点选、候选窗延迟消失），
+    // 以较近的事件为准，让清屏延迟从「真正结束」开始计时。
+    return std::min(since_key, since_close);
 }
 
 void WinPlatform::startInputMonitor(std::function<void(wchar_t)> on_letter,

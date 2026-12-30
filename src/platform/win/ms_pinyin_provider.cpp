@@ -143,9 +143,11 @@ bool readMspyCandidates(IUIAutomation* uia, std::vector<std::wstring>& out,
 } // namespace
 
 MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor, LogFn logger,
-                                   std::shared_ptr<TimingConfig> timing)
+                                   std::shared_ptr<TimingConfig> timing,
+                                   std::shared_ptr<ImeSessionState> session)
     : monitor_(monitor), logger_(std::move(logger)),
-      timing_(timing ? std::move(timing) : std::make_shared<TimingConfig>()) {
+      timing_(timing ? std::move(timing) : std::make_shared<TimingConfig>()),
+      session_(session ? std::move(session) : std::make_shared<ImeSessionState>()) {
     stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     resume_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     last_clear_epoch_ = monitor_.clearEpoch();
@@ -153,6 +155,18 @@ MsPinyinProvider::MsPinyinProvider(ImeMonitor& monitor, LogFn logger,
 
 void MsPinyinProvider::log(const std::wstring& msg) const {
     if (logger_) logger_(msg);
+}
+
+void MsPinyinProvider::setCandidateOpen(bool open) {
+    const bool was_open = session_->candidate_open.exchange(open);
+    if (was_open == open) return;
+    if (open) {
+        log(L"[provider] ime candidate window open (selection in progress)");
+    } else {
+        // 候选窗确认关闭 = 用户已选完 / 取消输入法；记录时刻让清屏延迟从此处重新计时
+        session_->last_close_ms.store(GetTickCount64());
+        log(L"[provider] ime candidate window closed (selection finished)");
+    }
 }
 
 void MsPinyinProvider::publishEmpty() {
@@ -189,6 +203,7 @@ void MsPinyinProvider::start() {
     if (running_.exchange(true)) return;
     empty_gate_.reset();
     last_clear_epoch_ = monitor_.clearEpoch();
+    setCandidateOpen(false);
     publishEmpty(); // 清除上一轮残留，避免重新开启时闪出旧释义
     if (stop_event_) ResetEvent(stop_event_);
     if (resume_event_) SetEvent(resume_event_);
@@ -198,6 +213,7 @@ void MsPinyinProvider::start() {
 void MsPinyinProvider::stop() {
     if (!running_.exchange(false)) return;
     if (stop_event_) SetEvent(stop_event_);
+    setCandidateOpen(false);
     publishEmpty();
     // 零阻塞：只切换信号，常驻后台线程立即进入暂停等待，不 join
 }
@@ -223,6 +239,7 @@ void MsPinyinProvider::loop() {
             ResetEvent(resume_event_);
             empty_gate_.reset();
             last_clear_epoch_ = monitor_.clearEpoch();
+            setCandidateOpen(false);
             had_items = false;
             cached_panel = nullptr;
             continue;
@@ -245,6 +262,7 @@ void MsPinyinProvider::loop() {
             if (!session_ended && ok && !items.empty()) {
                 if (!had_items) {
                     log(L"[provider] candidates visible n=" + std::to_wstring(items.size()));
+                    setCandidateOpen(true);
                 }
                 empty_gate_.onItemsRead();
                 had_items = true;
@@ -262,12 +280,13 @@ void MsPinyinProvider::loop() {
                         std::wstring(session_ended ? L"1" : L"0") + L")");
                     had_items = false;
                     cached_panel = nullptr;
+                    setCandidateOpen(false);
                     monitor_.clear();
                     last_clear_epoch_ = monitor_.clearEpoch();
                     empty_gate_.reset();
                     publishEmpty();
                 } else {
-                    // 瞬时读空：保持上一帧快照，防止等待 3s 后翻译被刷掉
+                    // 瞬时读空：保持上一帧快照，防止候选窗重建时翻译被刷掉
                     log(L"[provider] transient UIA empty (streak=" +
                         std::to_wstring(empty_gate_.streak()) + L")");
                 }

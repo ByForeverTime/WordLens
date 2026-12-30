@@ -221,11 +221,13 @@ void AppRuntime::tick() {
         }
     }
 
-    // Win 端输入停止或选词完成后，翻译内容保留 idle_clear_ms（默认 1500ms）；
-    // 距最后一次按键达到该阈值（无输入事件 = 已打完字）即清空翻译与输入串。
+    // Win 端：输入法候选窗仍在（用户还在选词）时绝不因计时清空翻译；
+    // 选词完成（候选窗关闭 / 定稿键）或输入停止后，达到 idle_clear_ms（默认 1500ms）
+    // 才清空翻译与输入串。
+    const bool ime_composing = mode == Mode::Ime && services_.imeComposing();
     const double idle_sec = services_.secondsSinceLastInput();
     const double idle_clear_sec = std::max(0.05, settings_.idle_clear_ms / 1000.0);
-    if (idle_sec >= idle_clear_sec) {
+    if (!ime_composing && idle_sec >= idle_clear_sec) {
         rows.clear();
         composition.clear();
     } else if (rows.empty() && !current_rows_.empty()) {

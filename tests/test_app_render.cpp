@@ -60,6 +60,7 @@ public:
     void startInputMonitor(std::function<void(wchar_t)>, std::function<void()>,
                            std::function<void()>) override {}
     double secondsSinceLastInput() const override { return idle_sec; }
+    bool imeComposing() const override { return ime_composing; }
     void quit() override {}
     std::unique_ptr<ICandidateProvider> createCandidateProvider() override {
         auto p = std::make_unique<FakeProvider>();
@@ -67,7 +68,8 @@ public:
         return p;
     }
     FakeProvider* provider_ = nullptr;
-    double idle_sec = 0.0; // 默认模拟「正在输入」
+    double idle_sec = 0.0;        // 默认模拟「正在输入」
+    bool ime_composing = false;   // 默认模拟「候选窗已关闭 / 选词结束」
 };
 
 CandidateSnapshot snap(uint64_t rev, const std::wstring& comp,
@@ -152,7 +154,7 @@ void test_app_render_hold() {
 }
 
 // 回归：Win 端输入停止 / 用户选词完成后翻译内容保留 idle_clear_ms（默认 1500ms），
-// 达到阈值即清空；无输入事件超时时即使候选窗残留也不再展示翻译。
+// 达到阈值即清空；候选窗仍在时不清空（见 test_app_ime_session_hold）。
 void test_app_idle_clear_setting() {
     const auto tmp = std::filesystem::temp_directory_path() / "wordlens_idle_clear_test";
     std::error_code ec;
@@ -196,7 +198,7 @@ void test_app_idle_clear_setting() {
     CHECK(view.frames.back().rows.empty());
     CHECK(view.frames.back().composition.empty());
 
-    // 4. 无输入事件 >= 1.5s：即使 UIA 仍读到旧候选，也不再展示翻译
+    // 4. 选词已完成（候选窗关闭）且无输入事件 >= 1.5s：不再展示翻译
     services.idle_sec = 1.6;
     services.provider_->snap_ = snap(10, L"ship", {L"船"});
     runtime.tick();
@@ -242,6 +244,66 @@ void test_app_idle_clear_setting() {
     runtime.tick();
     CHECK(view.frames.size() == custom_frames + 1);
     CHECK(view.frames.back().rows.empty());
+
+    std::filesystem::remove_all(tmp, ec);
+}
+
+// 回归：输入法候选窗仍在（用户尚未选完）时不因 idle_clear_ms 清空翻译；
+// 候选窗关闭（选词完成事件）后才按 idle_clear_ms 延迟清空。
+void test_app_ime_session_hold() {
+    const auto tmp = std::filesystem::temp_directory_path() / "wordlens_ime_session_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+
+    FakeOverlay view;
+    FakeServices services;
+    UiSettings settings;
+    settings.initial_mode = Mode::Ime;
+    AppRuntime runtime(view, services, settings);
+    CHECK(runtime.init(tmp, tmp / "no_dict"));
+    for (int i = 0; i < 100 && !runtime.dictReady(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(runtime.dictReady());
+
+    // 1. 输入中：展示翻译，候选窗仍在
+    services.idle_sec = 0.2;
+    services.ime_composing = true;
+    services.provider_->snap_ = snap(1, L"ship", {L"船"});
+    runtime.tick();
+    CHECK(view.frames.back().rows.size() == 1);
+    CHECK(view.frames.back().composition == L"ship");
+    const size_t shown_frames = view.frames.size();
+
+    // 2. 用户停留在候选窗浏览/翻页选词：即使距最后按键远超 1.5s 也不清空
+    services.idle_sec = 10.0;
+    for (uint64_t rev = 2; rev <= 4; ++rev) {
+        services.provider_->snap_ = snap(rev, L"ship", {L"船"});
+        runtime.tick();
+        CHECK(view.frames.size() == shown_frames);
+        CHECK(view.frames.back().rows.size() == 1);
+        CHECK(view.frames.back().composition == L"ship");
+    }
+    // 候选窗重建导致的瞬时读空，同样不能刷掉翻译
+    services.provider_->snap_ = snap(5, L"", {});
+    runtime.tick();
+    CHECK(view.frames.size() == shown_frames);
+    CHECK(view.frames.back().rows.size() == 1);
+
+    // 3. 选词完成（候选窗关闭事件）：空闲计时从该事件重新起算，
+    //    保留 idle_clear_ms 后再清空
+    services.ime_composing = false;
+    services.idle_sec = 0.0;
+    runtime.tick();
+    CHECK(view.frames.size() == shown_frames);
+    CHECK(view.frames.back().rows.size() == 1);
+
+    services.idle_sec = 1.5;
+    runtime.tick();
+    CHECK(view.frames.size() == shown_frames + 1);
+    CHECK(view.frames.back().rows.empty());
+    CHECK(view.frames.back().composition.empty());
 
     std::filesystem::remove_all(tmp, ec);
 }
